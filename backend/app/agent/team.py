@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 
 from ..db import readonly_connection
 from .analyst import SQL_RULES, describe
-from .evidence import Evidence, unverified_numbers
+from .evidence import Evidence, tables_in, unproven_events, unverified_numbers
 from .first_look import first_look
 from .llm import BudgetedLLM, BudgetExceeded, FormatError, ask_for
 from .retriever import Context, load_tables, retrieve
@@ -63,6 +63,7 @@ class Verdict(BaseModel):
 class Review(BaseModel):
     verdicts: list[Verdict]
     main_cause: str | None = None  # a hypothesis id
+    proven_part: str = ""  # the main cause, cut down to what the evidence shows
     follow_ups: list[Idea] = []
 
 
@@ -85,6 +86,7 @@ class Report(Draft):
     case_id: str
     question: str
     unverified_in_cause: list[str] = []
+    unproven_events: list[str] = []  # events named in the cause that no query looked for
     dropped_claims: int = 0  # claims removed because they had no valid evidence
     hypotheses: list[Hypothesis] = []
     verdicts: list[Verdict] = []
@@ -119,6 +121,7 @@ PLANNER = """You plan investigations for an Indian online store. Suggest {n} dif
 - A cause is something that changed in the world or in the business. "Fewer orders in one city" is only a symptom: ask what made it happen.
 - Go through the tables below one by one. For each, think what change in it could produce exactly the pattern in the first look.
 - Choose explanations that differ from each other and that use different tables. Put the most likely first.
+- Consider changes the company made itself, as well as things that happened to it.
 - It is possible that nothing broke, and that the earlier period was unusual. Check the weekly trend.
 - For each, describe a test: what to compare before and after, for the suspected part AND for a part that should be unaffected.
 
@@ -131,6 +134,7 @@ INVESTIGATOR = """You investigate one possible cause of a revenue change at an I
 
 Rules:
 {rules}
+- If the cause names an event (a release, a price change, a cut, a sale), the first query must check that this event really happened, and when.
 - Compare the two periods in one row per group, with column names starting with before_ and after_, and a change_pct column when useful.
 - Prefer groups a manager would recognise, such as category, brand, city or channel, over long lists of products.
 - Include groups that should NOT be affected, so there is something to compare with.
@@ -148,17 +152,19 @@ For each hypothesis ask:
 1. Did it really happen, according to the numbers? If the query failed or does not test the claim, the verdict is "unclear".
 2. Did it start when revenue changed?
 3. Is it big enough? A real change in something that brings little revenue is a coincidence, not the cause. Compare its size with the total drop.
-4. Is it a cause or only a symptom of something deeper? If it is a symptom, ask for a follow-up on the deeper reason.
-5. Would another explanation fit better? Were the comparison weeks themselves unusual?
+4. Is every part of the claim shown? If the evidence proves only the effect, and not the event that is said to have caused it, the event is a guess.
+5. Is it a cause or only a symptom of something deeper? If it is a symptom, ask for a follow-up on the deeper reason.
+6. Would another explanation fit better? Were the comparison weeks themselves unusual?
 
-Set main_cause to the id of the one hypothesis that explains most of the drop, or null if none is proven.
-Only if main_cause is null or is just a symptom, give up to {n} follow_ups that test new ideas. Tables not used yet: {unused}.
+Set main_cause to the id of the one hypothesis that explains most of the drop, or null if none is proven. In proven_part, rewrite that cause so that it contains only what the evidence shows, without any guess.
+Only if main_cause is null or is just a symptom, give up to {n} follow_ups. First find the group that lost by far the most. Then ask what could have changed for that group that nobody has checked yet. Tables that no query has looked at: {unused}.
 
-Reply with JSON only: {{"verdicts": [{{"id": "H1", "verdict": "supported|rejected|unclear", "reason": "..."}}], "main_cause": "H1" or null, "follow_ups": [{{"claim": "...", "test": "...", "tables": ["..."]}}]}}"""
+Reply with JSON only: {{"verdicts": [{{"id": "H1", "verdict": "supported|rejected|unclear", "reason": "..."}}], "main_cause": "H1" or null, "proven_part": "...", "follow_ups": [{{"claim": "...", "test": "...", "tables": ["..."]}}]}}"""
 
 REPORTER = """You write the final report for a business reader. Use only the evidence and the skeptic's verdicts.
 
 - cause: one plain sentence that says what changed, where (product, place, platform or channel) and how it lowered revenue. Name the exact product group, place, platform, channel, payment method or customer group. Be specific: if the affected products share a category or brand, name it. If net revenue barely changed, set solved to true and say plainly that there was no real drop. If there was a drop but no cause was proven, set solved to false and say so.
+- Never name an event that the evidence does not show. If payments failed but the reason is unknown, say that payments failed, not why.
 - claims: 2 to 4 short facts that prove the cause. Each must list the ids of the evidence it comes from, such as ["H2.1"].
 - ruled_out: other suspects and why they are not the main cause, with evidence ids.
 - Copy numbers exactly from the cited evidence. Do not calculate new ones. Do not write lakh, crore or million.
@@ -236,6 +242,8 @@ def write_report(case: dict, llm: BudgetedLLM, case_file: str, evidence: list[Ev
                 found.append(f'"{c.text}" uses {", ".join(c.unverified_numbers)}, which is not in {", ".join(c.evidence)}.')
         if wrong := cause_numbers(draft):
             found.append(f"The cause uses {', '.join(wrong)}, which is not in any evidence.")
+        for event in unproven_events(draft.cause, evidence):
+            found.append(f"The cause names {event}, but no query checked that it happened. Remove it and state only what is proven.")
         return found
 
     def cause_numbers(draft: Draft) -> list[str]:
@@ -254,9 +262,12 @@ def write_report(case: dict, llm: BudgetedLLM, case_file: str, evidence: list[Ev
     # The rule: no evidence, no claim
     claims, ruled_out = [c for c in draft.claims if c.evidence], [c for c in draft.ruled_out if c.evidence]
     dropped = len(draft.claims) + len(draft.ruled_out) - len(claims) - len(ruled_out)
+    guesses = unproven_events(draft.cause, evidence)
+    if guesses:
+        draft.confidence = "low"
     fields = draft.model_dump() | {"claims": claims, "ruled_out": ruled_out, "solved": draft.solved and bool(claims)}
     return Report(**fields, case_id=case["case_id"], question=case["question"], dropped_claims=dropped,
-                  unverified_in_cause=cause_numbers(draft),
+                  unverified_in_cause=cause_numbers(draft), unproven_events=guesses,
                   evidence=evidence, llm_calls=llm.calls, tokens=llm.tokens, seconds=round(llm.seconds, 1), **extra)
 
 
@@ -294,8 +305,9 @@ def build_team(llm: BudgetedLLM):
 
     def skeptic(state: State) -> dict:
         case, hypotheses, evidence = state["case"], state["hypotheses"], state["evidence"]
-        used = {t.lower() for h in hypotheses for t in h.tables}
-        unused = sorted({t.name for t in load_tables(case["case_id"])} - used)
+        # Look at the SQL itself: a plan may name a table that no query ever used
+        known = {t.name for t in load_tables(case["case_id"])}
+        unused = sorted(known - tables_in([e for e in evidence if e.id.startswith("H")], known))
         review = ask_for(Review, llm, chat(SKEPTIC.format(n=MAX_FOLLOW_UPS, unused=", ".join(unused) or "none"),
                                            briefing(case) + "\n\n" + file_of(hypotheses, evidence)),
                          effort="medium", essential=True)
@@ -313,7 +325,7 @@ def build_team(llm: BudgetedLLM):
         review = state["review"]
         verdicts = "\n".join(f"{v.id}: {v.verdict}. {v.reason}" for v in review.verdicts)
         case_file = (f"{file_of(state['hypotheses'], state['evidence'])}\n\n"
-                     f"SKEPTIC\n{verdicts}\nMain cause: {review.main_cause or 'none proven'}")
+                     f"SKEPTIC\n{verdicts}\nMain cause: {review.main_cause or 'none proven'}\nWhat is proven: {review.proven_part}")
         return {"report": write_report(state["case"], llm, case_file, state["evidence"], hypotheses=state["hypotheses"],
                                        verdicts=review.verdicts, rounds=state["round"], main_cause=review.main_cause)}
 

@@ -35,6 +35,8 @@ def show_report(r: Report) -> None:
     print(f"\n{'=' * 70}\n{r.question}\n\n{'CAUSE' if r.solved else 'NOT SOLVED'}: {r.cause}\nConfidence: {r.confidence}")
     if r.unverified_in_cause:
         print(f"Warning: not verified in the cause: {', '.join(r.unverified_in_cause)}")
+    if r.unproven_events:
+        print(f"Warning: no query checked {', '.join(r.unproven_events)}")
     for title, claims in (("\nWhy we believe it", r.claims), ("\nRuled out", r.ruled_out)):
         if claims:
             print(title)

@@ -20,8 +20,8 @@ def save_report(report: Report) -> None:
 
 def _test_runs() -> list[Path]:
     """Team runs, the larger model first."""
-    files = [f for pattern in ("team_*.json", "phase3_*.json") for f in RESULTS.glob(pattern)]
-    return sorted(files, key=lambda f: ("120b" not in f.name, f.name.startswith("phase3_"), f.name))
+    files = [f for pattern in ("team*_*.json", "phase3_*.json") for f in RESULTS.glob(pattern)]
+    return sorted(files, key=lambda f: ("120b" not in f.name, not f.name.startswith("team-v2_"), f.name.startswith("phase3_"), f.name))
 
 
 def _find(case_id: str) -> dict | None:

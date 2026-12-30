@@ -68,6 +68,26 @@ Built with Next.js and TypeScript, in `frontend/`.
 
 FastAPI streams each agent's step to the browser with server-sent events.
 
+## Use the tools from other AI apps (MCP)
+
+`backend/app/mcp_server.py` offers three tools, `list_cases`, `describe_tables` and `run_query`, through the Model Context
+Protocol. They use the same SQL safety locks as the agents. With the app running, add this to an MCP app such as Claude Desktop:
+
+```json
+{
+  "mcpServers": {
+    "ai-detective": {
+      "command": "docker",
+      "args": ["compose", "-f", "FULL/PATH/TO/ai-detective/docker-compose.yml", "exec", "-T", "api", "python", "-m", "app.mcp_server"]
+    }
+  }
+}
+```
+
+## Automatic tests
+
+GitHub Actions runs all backend tests against a real PostgreSQL, builds the web page and builds the Docker images on every push.
+
 ## How the detective team works
 
 ```
@@ -93,6 +113,13 @@ are flagged, and investigators stop after 12 model calls. The team is in `backen
 - **Fresh cases:** 11 to 16 were added after the agents were built.
 - **False alarms:** two cases have no real drop. Inventing a cause scores zero.
 - **Baseline** (`backend/app/agent/solo.py`): one agent with the same model, tables, safety and reporting rules.
+
+### What testing changed
+
+The first version solved some cases but blamed one drop on "a new Android app version". The numbers in the report were
+all correct, yet no query had checked that a release happened, and none had. Checking numbers was not enough.
+Now an event named in the cause needs a query on the matching table, and the skeptic sees which tables were really
+queried instead of which were planned. Results from before and after are kept apart as v1 and v2.
 
 Results are saved in `backend/evals/RESULTS.md`. The cases are synthetic, so real company data would be harder.
 

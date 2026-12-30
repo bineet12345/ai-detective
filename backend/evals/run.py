@@ -20,16 +20,15 @@ from app.config import settings
 from .marking import KEY, points
 
 RESULTS = Path(__file__).parent / "results"
+VERSION = "v2"  # raise this when the agents change, so old and new results never mix
 LABEL = {2: "EXACT  ", 1: "PARTIAL", 0: "WRONG  "}
 
 
 def results_file(system: str, model: str) -> Path:
-    return RESULTS / f"{system}_{re.sub(r'[^a-zA-Z0-9.-]+', '-', model)}.json"
+    return RESULTS / f"{system}-{VERSION}_{re.sub(r'[^a-zA-Z0-9.-]+', '-', model)}.json"
 
 
 def load(file: Path) -> dict[str, dict]:
-    if not file.exists() and file.name.startswith("team_"):
-        file = file.with_name(file.name.replace("team_", "phase3_", 1))  # keep the reports from Phase 3
     return json.loads(file.read_text(encoding="utf-8")) if file.exists() else {}
 
 

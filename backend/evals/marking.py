@@ -4,11 +4,13 @@
     1 point   partial  the right event, and at least one of its details
     0 points  wrong    anything else
 
+A cause that also names an event nobody checked gets at most 1 point, even if the rest is right.
 For the two cases with no real problem, inventing a cause is a false alarm: 0 points.
 The patterns look only at the one-sentence cause. They are simple, so read the reports too.
 """
 import re
 
+from app.agent.evidence import unproven_events
 from app.agent.team import Report
 
 # case: (what happened, [details])
@@ -40,6 +42,12 @@ def has(pattern: str, text: str) -> bool:
 
 
 def points(report: Report) -> int:
+    mark = text_points(report)
+    return min(mark, 1) if KEY[report.case_id] and unproven_events(report.cause, report.evidence) else mark
+
+
+def text_points(report: Report) -> int:
+    """Looks only at the wording of the cause."""
     key = KEY[report.case_id]
     if key is None:
         return 2 if not report.solved or has(NO_DROP, report.cause) else 0

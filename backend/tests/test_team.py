@@ -11,7 +11,8 @@ from app.agent.solo import investigate_alone
 from app.agent.team import MAX_IDEAS, investigate
 from app.db import admin_connection
 from app.metrics import compare
-from evals.marking import KEY, points
+from app.agent.evidence import unproven_events
+from evals.marking import KEY, points, text_points
 
 
 def cases():
@@ -163,7 +164,7 @@ def test_changes_between_before_and_after_can_be_verified():
 
 def marked(case_id, cause, solved=True):
     base = investigate("case_04", ScriptedTeam())
-    return points(base.model_copy(update={"case_id": case_id, "cause": cause, "solved": solved}))
+    return text_points(base.model_copy(update={"case_id": case_id, "cause": cause, "solved": solved}))
 
 
 def test_marking_gives_full_points_only_to_the_right_cause():
@@ -171,7 +172,7 @@ def test_marking_gives_full_points_only_to_the_right_cause():
         answers = conn.execute("SELECT case_id, cause FROM answer_key.answers").fetchall()
     base = investigate("case_04", ScriptedTeam())
     for a in answers:
-        marks = {case: points(base.model_copy(update={"case_id": case, "cause": a["cause"]})) for case in KEY}
+        marks = {case: text_points(base.model_copy(update={"case_id": case, "cause": a["cause"]})) for case in KEY}
         full = {case for case, mark in marks.items() if mark == 2}
         assert a["case_id"] in full
         assert full == ({a["case_id"]} if KEY[a["case_id"]] else {"case_11", "case_12"})
@@ -190,6 +191,49 @@ def test_marking_false_alarms():
     assert marked("case_11", "No cause was proven.", solved=False) == 2
     assert marked("case_11", "Display ad spend was cut by 60%.") == 0
     assert marked("case_04", "There was no real drop.") == 0
+
+
+# ---------- events nobody checked ----------
+GUESS = "A new Android app version released in early May caused a spike in payment failures, especially for UPI."  # from a real run
+
+
+def guess_report(cause):
+    return {"solved": True, "cause": cause, "confidence": "high", "claims": [{"text": "Failures rose.", "evidence": ["H1.1"]}]}
+
+
+def test_a_guessed_event_is_sent_back():
+    llm = ScriptedTeam(reporter=[guess_report(GUESS), guess_report("UPI payments on Android started to fail.")])
+    r = investigate("case_04", llm)
+    assert r.unproven_events == [] and points(r) == 2 and "app release" in llm.seen[-1][1][-1]["content"]
+
+
+def test_a_guess_that_stays_is_flagged_and_loses_points():
+    r = investigate("case_04", ScriptedTeam(reporter=[guess_report(GUESS)]))
+    assert r.unproven_events == ["an app release"] and r.confidence == "low" and points(r) == 1
+
+
+def test_an_event_that_was_checked_is_accepted():
+    release = Evidence(id="H1.1", purpose="", sql="SELECT * FROM app_releases WHERE platform = 'ios'", columns=["version"], rows=[{"version": "6.2.0"}])
+    assert unproven_events("The new iOS release 6.2.0 broke checkout.", [release]) == []
+    assert unproven_events("The new iOS release 6.2.0 broke checkout.", [release.model_copy(update={"rows": []})]) == ["an app release"]
+
+
+def test_the_planted_causes_name_the_events_we_expect():
+    with admin_connection() as conn:
+        rows = conn.execute("SELECT case_id, cause FROM answer_key.answers").fetchall()
+    named = {r["case_id"]: unproven_events(r["cause"], []) for r in rows}
+    assert named["case_01"] == ["a stock problem"] and named["case_03"] == ["a marketing change"]
+    assert named["case_05"] == ["an app release"] and named["case_08"] == ["a competitor's price change"]
+    assert named["case_02"] == ["a price change"] and named["case_10"] == ["a sale or holiday"]
+    assert named["case_04"] == named["case_06"] == named["case_07"] == named["case_09"] == named["case_14"] == []
+
+
+def test_skeptic_is_told_which_tables_were_really_checked():
+    llm = ScriptedTeam(planner=[{"ideas": [idea("Prices rose", "price_history", "orders")]}])
+    investigate("case_04", llm)
+    system = next(m[0]["content"] for role, m in llm.seen if role == "skeptic")
+    unused = system.split("no query has looked at:")[1].split("\n")[0]
+    assert "price_history" in unused and " orders" not in unused  # planned, but the query never used it
 
 
 # ---------- the single-agent baseline ----------
@@ -215,6 +259,7 @@ def test_runner_keeps_old_results_and_compares(monkeypatch, tmp_path, capsys):
     for new_field in ("system", "seconds"):  # a report saved by the Phase 3 code
         old.pop(new_field)
     (tmp_path / "phase3_openai-gpt-oss-120b.json").write_text(json.dumps({"case_04": {"correct": False, **old}}))
+    (tmp_path / "team-v2_openai-gpt-oss-120b.json").write_text(json.dumps({"case_04": old}))
 
     def replace(case_id, llm):
         if case_id == "case_11":
@@ -228,6 +273,6 @@ def test_runner_keeps_old_results_and_compares(monkeypatch, tmp_path, capsys):
     assert "1 saved, 15 to run" in out and "case_11 SKIPPED" in out and "15/16" in out
     monkeypatch.setattr("sys.argv", ["run", "--solo", "--only", "case_04"])
     run.main()
-    assert "team, gpt-oss-120b" in capsys.readouterr().out
+    assert "team v2, gpt-oss-120b" in capsys.readouterr().out
     text = (tmp_path / "RESULTS.md").read_text()
-    assert "solo, gpt-oss-120b" in text and "case_12 (no real drop)" in text
+    assert "solo v2, gpt-oss-120b" in text and "team v1, gpt-oss-120b" in text and "case_12 (no real drop)" in text

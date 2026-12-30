@@ -35,6 +35,7 @@ export type Report = {
   ruled_out: Claim[];
   next_step: string;
   unverified_in_cause: string[];
+  unproven_events: string[];
   main_cause: string | null;
   hypotheses: Hypothesis[];
   verdicts: Verdict[];

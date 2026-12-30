@@ -4,6 +4,7 @@ python -m evals.report    prints the table and writes evals/RESULTS.md
 """
 from pathlib import Path
 
+from app.agent.evidence import unproven_events
 from app.agent.team import Report
 
 from .marking import FRESH, KEY, points
@@ -26,6 +27,7 @@ def summary(reports: list[Report]) -> dict[str, str]:
         "Exact or partial": f"{sum(m > 0 for m in marks.values())}/{n}",
         "Exact on fresh cases": f"{sum(marks[c] == 2 for c in fresh)}/{len(fresh)}" if fresh else "-",
         "False alarms": f"{sum(marks[c] == 0 for c in calm)}/{len(calm)}" if calm else "-",
+        "Guessed an event": f"{sum(bool(unproven_events(r.cause, r.evidence)) for r in reports)}/{n}",
         "Claims with unverified numbers": f"{sum(bool(c.unverified_numbers) for c in claims)}/{len(claims)}",
         "Queries that failed": f"{sum(bool(e.error) for e in queries)}/{len(queries)}",
         "Average model calls": f"{sum(r.llm_calls for r in reports) / n:.1f}",
@@ -40,12 +42,13 @@ def table(header: list[str], rows: list[list[str]]) -> str:
 
 
 def main() -> None:
-    names = sorted({f.stem.replace("phase3_", "team_", 1) for p in ("team_*.json", "solo_*.json", "phase3_*.json") for f in RESULTS.glob(p)}, reverse=True)
+    names = sorted((f.stem for p in ("team*_*.json", "solo*_*.json", "phase3_*.json") for f in RESULTS.glob(p)), reverse=True)
     runs = {}
     for name in names:
         saved = load(RESULTS / f"{name}.json")
         if saved:
             system, model = name.split("_", 1)
+            system = {"phase3": "team v1", "team": "team v1"}.get(system, system.replace("-", " "))
             runs[f"{system}, {model.removeprefix('openai-')}"] = [Report.model_validate(r) for r in saved.values()]
     if not runs:
         print("No results yet. Run: python -m evals.run")

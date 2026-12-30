@@ -1,4 +1,5 @@
 """Evidence: a query and what it returned. Every claim in a report must point to one."""
+import re
 from decimal import Decimal
 
 from pydantic import BaseModel
@@ -26,6 +27,35 @@ class Evidence(BaseModel):
         elif len(self.rows) > max_rows or self.truncated:
             lines.append(f"(first {max_rows} rows only)")
         return "\n".join(lines)
+
+
+# If a cause names one of these events, some query must have looked at the matching table
+EVENTS = {
+    "an app release": (r"\b(app|android|ios) (version|release|update)|\bnew (app )?(version|release)|\brelease \d", {"app_releases"}),
+    "a competitor's price change": (r"competitor|\brival|bazaarnow", {"competitor_prices"}),
+    "a price change": (r"price (rise|increase|hike|jump)|prices? (\w+ )?(rose|increased|went up|jumped)|(raised|raising|increased|higher) (\w+ ){0,2}prices?", {"price_history", "order_items"}),
+    "a stock problem": (r"stock.?outs?|out of stock|inventory", {"inventory_daily"}),
+    "a marketing change": (r"\b(ad|marketing|advertising)\b.{0,25}\b(spend|budget)|(spend|budget)\b.{0,25}\bcut", {"marketing_daily"}),
+    "a sale or holiday": (r"\bsale (event )?(ended|ending|was cancelled|finished|was over)|mega sale|holiday|festival", {"calendar_events"}),
+}
+
+
+def tables_in(evidence: list["Evidence"], known: set[str]) -> set[str]:
+    """Tables that were really queried and returned something."""
+    return {t for t in known for e in evidence if not e.error and e.rows and re.search(rf"\b{t}\b", e.sql)}
+
+
+def unproven_events(cause: str, evidence: list["Evidence"]) -> list[str]:
+    """Events the cause names although no query ever looked for them.
+
+    A real run blamed "a new Android version" after proving only that payments failed.
+    The numbers were right, but nobody had checked that a release happened.
+    """
+    found = []
+    for event, (pattern, tables) in EVENTS.items():
+        if re.search(pattern, cause, re.IGNORECASE) and not tables_in(evidence, tables):
+            found.append(event)
+    return found
 
 
 def _number(value) -> float | None:
