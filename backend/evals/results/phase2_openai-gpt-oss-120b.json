@@ -1,0 +1,708 @@
+{
+  "q01": {
+    "passed": true,
+    "case_id": "case_01",
+    "question": "How many orders were completed in March 2026?",
+    "status": "answered",
+    "answer": "6393 orders were completed in March 2026.",
+    "sql": "SELECT COUNT(DISTINCT order_id) AS completed_orders_march_2026 FROM orders WHERE status='completed' AND order_ts >= '2026-03-01' AND order_ts < '2026-04-01';",
+    "truncated": false,
+    "unverified_numbers": [],
+    "steps": [
+      {
+        "sql": "SELECT COUNT(DISTINCT order_id) AS completed_orders_march_2026 FROM orders WHERE status='completed' AND order_ts >= '2026-03-01' AND order_ts < '2026-04-01';",
+        "error": null,
+        "row_count": 1
+      }
+    ],
+    "tables_given": [
+      "marketing_daily",
+      "order_items",
+      "orders",
+      "products",
+      "web_funnel_daily"
+    ],
+    "llm_calls": 2,
+    "tokens": 1224,
+    "llm_seconds": 2.05,
+    "rows": [
+      {
+        "completed_orders_march_2026": 6393
+      }
+    ]
+  },
+  "q02": {
+    "passed": true,
+    "case_id": "case_01",
+    "question": "What was the gross revenue from customers in Odisha in April 2026?",
+    "status": "answered",
+    "answer": "The gross revenue from customers in Odisha in April 2026 was 1,362,168.90 INR.",
+    "sql": "SELECT ROUND(SUM(oi.line_total)::numeric,2) AS gross_revenue_inr FROM orders o JOIN customers c ON o.customer_id = c.customer_id JOIN order_items oi ON o.order_id = oi.order_id WHERE c.state = 'Odisha' AND o.status = 'completed' AND o.order_ts >= '2026-04-01' AND o.order_ts < '2026-05-01';",
+    "truncated": false,
+    "unverified_numbers": [],
+    "steps": [
+      {
+        "sql": "SELECT ROUND(SUM(oi.line_total)::numeric,2) AS gross_revenue_inr FROM orders o JOIN customers c ON o.customer_id = c.customer_id JOIN order_items oi ON o.order_id = oi.order_id WHERE c.state = 'Odisha' AND o.status = 'completed' AND o.order_ts >= '2026-04-01' AND o.order_ts < '2026-05-01';",
+        "error": null,
+        "row_count": 1
+      }
+    ],
+    "tables_given": [
+      "customers",
+      "order_items",
+      "orders",
+      "refunds",
+      "states"
+    ],
+    "llm_calls": 2,
+    "tokens": 1286,
+    "llm_seconds": 1.38,
+    "rows": [
+      {
+        "gross_revenue_inr": "1362168.90"
+      }
+    ]
+  },
+  "q03": {
+    "passed": true,
+    "case_id": "case_02",
+    "question": "What were the 5 best-selling products by units sold in May 2026? Give the product name and units.",
+    "status": "answered",
+    "answer": "The 5 best‑selling products in May 2026 were:\n\n- Tantu Kurta Classic – 582 units  \n- Gharana Kettle Classic – 453 units  \n- Nirmal Serum Classic – 445 units  \n- Urbanik Jeans Classic – 419 units  \n- Annam Rice Classic – 398 units",
+    "sql": "SELECT p.name AS product_name, SUM(oi.quantity) AS units_sold FROM orders o JOIN order_items oi ON o.order_id = oi.order_id JOIN products p ON oi.product_id = p.product_id WHERE o.status = 'completed' AND o.order_ts >= '2026-05-01' AND o.order_ts < '2026-06-01' GROUP BY p.name ORDER BY units_sold DESC LIMIT 5;",
+    "truncated": false,
+    "unverified_numbers": [],
+    "steps": [
+      {
+        "sql": "SELECT p.name AS product_name, SUM(oi.quantity) AS units_sold FROM orders o JOIN order_items oi ON o.order_id = oi.order_id JOIN products p ON oi.product_id = p.product_id WHERE o.status = 'completed' AND o.order_ts >= '2026-05-01' AND o.order_ts < '2026-06-01' GROUP BY p.name ORDER BY units_sold DESC LIMIT 5;",
+        "error": null,
+        "row_count": 5
+      }
+    ],
+    "tables_given": [
+      "inventory_daily",
+      "order_items",
+      "orders",
+      "products",
+      "warehouses"
+    ],
+    "llm_calls": 2,
+    "tokens": 1402,
+    "llm_seconds": 1.5,
+    "rows": [
+      {
+        "product_name": "Tantu Kurta Classic",
+        "units_sold": 582
+      },
+      {
+        "product_name": "Gharana Kettle Classic",
+        "units_sold": 453
+      },
+      {
+        "product_name": "Nirmal Serum Classic",
+        "units_sold": 445
+      },
+      {
+        "product_name": "Urbanik Jeans Classic",
+        "units_sold": 419
+      },
+      {
+        "product_name": "Annam Rice Classic",
+        "units_sold": 398
+      }
+    ]
+  },
+  "q04": {
+    "passed": true,
+    "case_id": "case_02",
+    "question": "How many products had a list price change during the data period?",
+    "status": "answered",
+    "answer": "10 products had a list price change during the data period.",
+    "sql": "SELECT COUNT(*) AS products_with_price_change FROM (SELECT product_id FROM price_history WHERE valid_from BETWEEN '2026-01-01' AND '2026-06-29' GROUP BY product_id HAVING COUNT(*) > 1) sub;",
+    "truncated": false,
+    "unverified_numbers": [],
+    "steps": [
+      {
+        "sql": "SELECT COUNT(*) AS products_with_price_change FROM (SELECT product_id FROM price_history WHERE valid_from BETWEEN '2026-01-01' AND '2026-06-29' GROUP BY product_id HAVING COUNT(*) > 1) sub;",
+        "error": null,
+        "row_count": 1
+      }
+    ],
+    "tables_given": [
+      "competitor_prices",
+      "order_items",
+      "orders",
+      "price_history",
+      "products"
+    ],
+    "llm_calls": 2,
+    "tokens": 1201,
+    "llm_seconds": 1.4,
+    "rows": [
+      {
+        "products_with_price_change": 10
+      }
+    ]
+  },
+  "q05": {
+    "passed": true,
+    "case_id": "case_03",
+    "question": "How much did we spend on marketing in each channel in April 2026?",
+    "status": "answered",
+    "answer": "We spent 111,882.75 INR on the display channel, 2,243,133.28 INR on paid_search, and 1,115,181.73 INR on social in April 2026.",
+    "sql": "SELECT channel, ROUND(SUM(spend_inr)::numeric,2) AS total_spend_inr FROM marketing_daily WHERE day >= '2026-04-01' AND day < '2026-05-01' GROUP BY channel ORDER BY channel;",
+    "truncated": false,
+    "unverified_numbers": [],
+    "steps": [
+      {
+        "sql": "SELECT channel, ROUND(SUM(spend_inr)::numeric,2) AS total_spend_inr FROM marketing_daily WHERE day >= '2026-04-01' AND day < '2026-05-01' GROUP BY channel ORDER BY channel;",
+        "error": null,
+        "row_count": 3
+      }
+    ],
+    "tables_given": [
+      "marketing_daily"
+    ],
+    "llm_calls": 2,
+    "tokens": 931,
+    "llm_seconds": 1.13,
+    "rows": [
+      {
+        "channel": "display",
+        "total_spend_inr": "111882.75"
+      },
+      {
+        "channel": "paid_search",
+        "total_spend_inr": "2243133.28"
+      },
+      {
+        "channel": "social",
+        "total_spend_inr": "1115181.73"
+      }
+    ]
+  },
+  "q06": {
+    "passed": true,
+    "case_id": "case_03",
+    "question": "How many website sessions came from each traffic source in May 2026?",
+    "status": "answered",
+    "answer": "Direct: 44,107.00 sessions; Display: 3,755.00 sessions; Email: 17,731.00 sessions; Organic: 68,579.00 sessions; Paid_search: 6,311.00 sessions; Social: 26,653.00 sessions.",
+    "sql": "SELECT traffic_source, ROUND(SUM(sessions)::numeric,2) AS sessions FROM web_funnel_daily WHERE day >= '2026-05-01' AND day < '2026-06-01' GROUP BY traffic_source ORDER BY traffic_source;",
+    "truncated": false,
+    "unverified_numbers": [],
+    "steps": [
+      {
+        "sql": "SELECT traffic_source, ROUND(SUM(sessions)::numeric,2) AS sessions FROM web_funnel_daily WHERE day >= '2026-05-01' AND day < '2026-06-01' GROUP BY traffic_source ORDER BY traffic_source;",
+        "error": null,
+        "row_count": 6
+      }
+    ],
+    "tables_given": [
+      "marketing_daily",
+      "orders",
+      "web_funnel_daily"
+    ],
+    "llm_calls": 2,
+    "tokens": 1154,
+    "llm_seconds": 1.42,
+    "rows": [
+      {
+        "traffic_source": "direct",
+        "sessions": "44107.00"
+      },
+      {
+        "traffic_source": "display",
+        "sessions": "3755.00"
+      },
+      {
+        "traffic_source": "email",
+        "sessions": "17731.00"
+      },
+      {
+        "traffic_source": "organic",
+        "sessions": "68579.00"
+      },
+      {
+        "traffic_source": "paid_search",
+        "sessions": "6311.00"
+      },
+      {
+        "traffic_source": "social",
+        "sessions": "26653.00"
+      }
+    ]
+  },
+  "q07": {
+    "passed": true,
+    "case_id": "case_04",
+    "question": "What percentage of UPI orders on Android had a failed payment from 9 May to 5 June 2026?",
+    "status": "answered",
+    "answer": "65.56% of UPI orders on Android had a failed payment from 9 May to 5 June 2026.",
+    "sql": "SELECT ROUND(100.0 * SUM(CASE WHEN status = 'payment_failed' THEN 1 ELSE 0 END) / COUNT(*), 2) AS upi_failed_pct_android FROM orders WHERE platform = 'android' AND payment_method = 'upi' AND order_ts >= '2026-05-09' AND order_ts < '2026-06-06';",
+    "truncated": false,
+    "unverified_numbers": [],
+    "steps": [
+      {
+        "sql": "SELECT ROUND(100.0 * SUM(CASE WHEN status = 'payment_failed' THEN 1 ELSE 0 END) / COUNT(*), 2) AS upi_failed_pct_android FROM orders WHERE platform = 'android' AND payment_method = 'upi' AND order_ts >= '2026-05-09' AND order_ts < '2026-06-06';",
+        "error": null,
+        "row_count": 1
+      }
+    ],
+    "tables_given": [
+      "app_releases",
+      "marketing_daily",
+      "order_items",
+      "orders",
+      "web_funnel_daily"
+    ],
+    "llm_calls": 2,
+    "tokens": 1250,
+    "llm_seconds": 1.21,
+    "rows": [
+      {
+        "upi_failed_pct_android": "65.56"
+      }
+    ]
+  },
+  "q08": {
+    "passed": true,
+    "case_id": "case_04",
+    "question": "How many orders were placed with each payment method in February 2026?",
+    "status": "answered",
+    "answer": "UPI: 3,070 orders; Card: 1,547 orders; COD: 845 orders; Netbanking: 483 orders.",
+    "sql": "SELECT payment_method, COUNT(DISTINCT order_id) AS orders_placed FROM orders WHERE order_ts >= '2026-02-01' AND order_ts < '2026-03-01' GROUP BY payment_method ORDER BY orders_placed DESC;",
+    "truncated": false,
+    "unverified_numbers": [],
+    "steps": [
+      {
+        "sql": "SELECT payment_method, COUNT(DISTINCT order_id) AS orders_placed FROM orders WHERE order_ts >= '2026-02-01' AND order_ts < '2026-03-01' GROUP BY payment_method ORDER BY orders_placed DESC;",
+        "error": null,
+        "row_count": 4
+      }
+    ],
+    "tables_given": [
+      "marketing_daily",
+      "order_items",
+      "orders",
+      "refunds",
+      "web_funnel_daily"
+    ],
+    "llm_calls": 2,
+    "tokens": 1245,
+    "llm_seconds": 1.45,
+    "rows": [
+      {
+        "payment_method": "upi",
+        "orders_placed": 3070
+      },
+      {
+        "payment_method": "card",
+        "orders_placed": 1547
+      },
+      {
+        "payment_method": "cod",
+        "orders_placed": 845
+      },
+      {
+        "payment_method": "netbanking",
+        "orders_placed": 483
+      }
+    ]
+  },
+  "q09": {
+    "passed": true,
+    "case_id": "case_05",
+    "question": "For iOS, what percentage of started checkouts became placed orders from 1 to 28 June 2026?",
+    "status": "answered",
+    "answer": "9.39% of started checkouts became placed orders on iOS from 1 to 28 June 2026.",
+    "sql": "SELECT ROUND( (SUM(orders_placed)::numeric / NULLIF(SUM(checkout_started),0)) * 100, 2) AS checkout_to_order_pct_ios FROM web_funnel_daily WHERE platform = 'ios' AND day >= '2026-06-01' AND day <= '2026-06-28';",
+    "truncated": false,
+    "unverified_numbers": [],
+    "steps": [
+      {
+        "sql": "SELECT ROUND( (SUM(orders_placed)::numeric / NULLIF(SUM(checkout_started),0)) * 100, 2) AS checkout_to_order_pct_ios FROM web_funnel_daily WHERE platform = 'ios' AND day >= '2026-06-01' AND day <= '2026-06-28';",
+        "error": null,
+        "row_count": 1
+      }
+    ],
+    "tables_given": [
+      "app_releases",
+      "marketing_daily",
+      "order_items",
+      "orders",
+      "web_funnel_daily"
+    ],
+    "llm_calls": 2,
+    "tokens": 1288,
+    "llm_seconds": 1.38,
+    "rows": [
+      {
+        "checkout_to_order_pct_ios": "9.39"
+      }
+    ]
+  },
+  "q10": {
+    "passed": true,
+    "case_id": "case_06",
+    "question": "What was the average delivery time in days for each warehouse, for orders placed in May 2026? Give the warehouse name.",
+    "status": "answered",
+    "answer": "The average delivery times in May 2026 were: Bengaluru 4.00 days, Bhubaneswar 3.99 days, Gurugram 4.05 days, and Mumbai 12.14 days.",
+    "sql": "SELECT w.name AS warehouse_name,\n       ROUND(AVG((o.delivered_date - o.order_ts::date))::numeric,2) AS avg_delivery_time_days\nFROM orders o\nJOIN warehouses w ON o.warehouse_id = w.warehouse_id\nWHERE o.status = 'completed'\n  AND o.delivered_date IS NOT NULL\n  AND o.order_ts >= '2026-05-01' AND o.order_ts < '2026-06-01'\nGROUP BY w.name\nORDER BY w.name;",
+    "truncated": false,
+    "unverified_numbers": [],
+    "steps": [
+      {
+        "sql": "SELECT w.name AS warehouse_name,\n       ROUND(AVG((o.delivered_date - o.order_ts::date))::numeric,2) AS avg_delivery_time_days\nFROM orders o\nJOIN warehouses w ON o.warehouse_id = w.warehouse_id\nWHERE o.status = 'completed'\n  AND o.delivered_date IS NOT NULL\n  AND o.order_ts >= '2026-05-01' AND o.order_ts < '2026-06-01'\nGROUP BY w.name\nORDER BY w.name;",
+        "error": null,
+        "row_count": 4
+      }
+    ],
+    "tables_given": [
+      "inventory_daily",
+      "orders",
+      "products",
+      "warehouses",
+      "web_funnel_daily"
+    ],
+    "llm_calls": 2,
+    "tokens": 1517,
+    "llm_seconds": 1.5,
+    "rows": [
+      {
+        "warehouse_name": "Bengaluru",
+        "avg_delivery_time_days": "4.00"
+      },
+      {
+        "warehouse_name": "Bhubaneswar",
+        "avg_delivery_time_days": "3.99"
+      },
+      {
+        "warehouse_name": "Gurugram",
+        "avg_delivery_time_days": "4.05"
+      },
+      {
+        "warehouse_name": "Mumbai",
+        "avg_delivery_time_days": "12.14"
+      }
+    ]
+  },
+  "q11": {
+    "passed": true,
+    "case_id": "case_06",
+    "question": "How many orders placed in May 2026 were cancelled, for each warehouse name?",
+    "status": "answered",
+    "answer": "Bengaluru: 39 cancelled orders.  \nBhubaneswar: 45 cancelled orders.  \nGurugram: 56 cancelled orders.  \nMumbai: 305 cancelled orders.",
+    "sql": "SELECT w.name AS warehouse_name, COUNT(*) AS cancelled_orders FROM orders o JOIN warehouses w ON o.warehouse_id = w.warehouse_id WHERE o.status = 'cancelled' AND o.order_ts >= '2026-05-01' AND o.order_ts < '2026-06-01' GROUP BY w.name ORDER BY w.name;",
+    "truncated": false,
+    "unverified_numbers": [],
+    "steps": [
+      {
+        "sql": "SELECT w.name AS warehouse_name, COUNT(*) AS cancelled_orders FROM orders o JOIN warehouses w ON o.warehouse_id = w.warehouse_id WHERE o.status = 'cancelled' AND o.order_ts >= '2026-05-01' AND o.order_ts < '2026-06-01' GROUP BY w.name ORDER BY w.name;",
+        "error": null,
+        "row_count": 4
+      }
+    ],
+    "tables_given": [
+      "inventory_daily",
+      "orders",
+      "products",
+      "warehouses",
+      "web_funnel_daily"
+    ],
+    "llm_calls": 2,
+    "tokens": 1342,
+    "llm_seconds": 1.18,
+    "rows": [
+      {
+        "warehouse_name": "Bengaluru",
+        "cancelled_orders": 39
+      },
+      {
+        "warehouse_name": "Bhubaneswar",
+        "cancelled_orders": 45
+      },
+      {
+        "warehouse_name": "Gurugram",
+        "cancelled_orders": 56
+      },
+      {
+        "warehouse_name": "Mumbai",
+        "cancelled_orders": 305
+      }
+    ]
+  },
+  "q12": {
+    "passed": true,
+    "case_id": "case_07",
+    "question": "Which 3 brands had the highest refund amount in May 2026, and how much was it?",
+    "status": "answered",
+    "answer": "Voltix had the highest refund amount in May 2026 at 731,298.25 INR, followed by Gharana with 43,080.30 INR and Nexon with 42,820.65 INR.",
+    "sql": "SELECT p.brand AS brand, ROUND(SUM(r.amount)::numeric,2) AS total_refund_inr FROM refunds r JOIN products p ON r.product_id = p.product_id WHERE r.refund_date >= '2026-05-01' AND r.refund_date < '2026-06-01' GROUP BY p.brand ORDER BY total_refund_inr DESC LIMIT 3;",
+    "truncated": false,
+    "unverified_numbers": [],
+    "steps": [
+      {
+        "sql": "SELECT p.brand AS brand, ROUND(SUM(r.amount)::numeric,2) AS total_refund_inr FROM refunds r JOIN products p ON r.product_id = p.product_id WHERE r.refund_date >= '2026-05-01' AND r.refund_date < '2026-06-01' GROUP BY p.brand ORDER BY total_refund_inr DESC LIMIT 3;",
+        "error": null,
+        "row_count": 3
+      }
+    ],
+    "tables_given": [
+      "order_items",
+      "orders",
+      "products",
+      "refunds"
+    ],
+    "llm_calls": 2,
+    "tokens": 1383,
+    "llm_seconds": 2.84,
+    "rows": [
+      {
+        "brand": "Voltix",
+        "total_refund_inr": "731298.25"
+      },
+      {
+        "brand": "Gharana",
+        "total_refund_inr": "43080.30"
+      },
+      {
+        "brand": "Nexon",
+        "total_refund_inr": "42820.65"
+      }
+    ]
+  },
+  "q13": {
+    "passed": true,
+    "case_id": "case_07",
+    "question": "What was the most common refund reason in March 2026, and how many refunds had it?",
+    "status": "answered",
+    "answer": "The most common refund reason in March 2026 was **damaged in transit**, with **64** refunds.",
+    "sql": "SELECT reason AS most_common_refund_reason, COUNT(*) AS refund_count FROM refunds WHERE refund_date >= '2026-03-01' AND refund_date < '2026-04-01' GROUP BY reason ORDER BY refund_count DESC LIMIT 1;",
+    "truncated": false,
+    "unverified_numbers": [],
+    "steps": [
+      {
+        "sql": "SELECT reason AS most_common_refund_reason, COUNT(*) AS refund_count FROM refunds WHERE refund_date >= '2026-03-01' AND refund_date < '2026-04-01' GROUP BY reason ORDER BY refund_count DESC LIMIT 1;",
+        "error": null,
+        "row_count": 1
+      }
+    ],
+    "tables_given": [
+      "order_items",
+      "orders",
+      "refunds"
+    ],
+    "llm_calls": 2,
+    "tokens": 1128,
+    "llm_seconds": 4.03,
+    "rows": [
+      {
+        "most_common_refund_reason": "damaged in transit",
+        "refund_count": 64
+      }
+    ]
+  },
+  "q14": {
+    "passed": true,
+    "case_id": "case_08",
+    "question": "What was the average competitor price for Electronics in the weeks starting in June 2026?",
+    "status": "answered",
+    "answer": "The average competitor price for Electronics in the weeks starting in June 2026 was **1,463.13**.",
+    "sql": "SELECT ROUND(AVG(cp.price)::numeric,2) AS avg_competitor_price\nFROM competitor_prices cp\nJOIN products p ON cp.product_id = p.product_id\nWHERE p.category = 'Electronics'\n  AND cp.week_start >= DATE '2026-06-01'\n  AND cp.week_start < DATE '2026-07-01';",
+    "truncated": false,
+    "unverified_numbers": [],
+    "steps": [
+      {
+        "sql": "SELECT ROUND(AVG(cp.price)::numeric,2) AS avg_competitor_price\nFROM competitor_prices cp\nJOIN products p ON cp.product_id = p.product_id\nWHERE p.category = 'Electronics'\n  AND cp.week_start >= DATE '2026-06-01'\n  AND cp.week_start < DATE '2026-07-01';",
+        "error": null,
+        "row_count": 1
+      }
+    ],
+    "tables_given": [
+      "competitor_prices",
+      "order_items",
+      "orders",
+      "price_history",
+      "products"
+    ],
+    "llm_calls": 2,
+    "tokens": 1332,
+    "llm_seconds": 2.08,
+    "rows": [
+      {
+        "avg_competitor_price": "1463.13"
+      }
+    ]
+  },
+  "q15": {
+    "passed": true,
+    "case_id": "case_08",
+    "question": "How many different products were out of stock on at least one day at any warehouse?",
+    "status": "answered",
+    "answer": "The query shows that **1** different product was out of stock on at least one day at any warehouse.",
+    "sql": "SELECT COUNT(DISTINCT product_id) AS out_of_stock_product_count FROM inventory_daily WHERE units_on_hand = 0;",
+    "truncated": false,
+    "unverified_numbers": [],
+    "steps": [
+      {
+        "sql": "SELECT COUNT(DISTINCT product_id) AS out_of_stock_product_count FROM inventory_daily WHERE units_on_hand = 0;",
+        "error": null,
+        "row_count": 1
+      }
+    ],
+    "tables_given": [
+      "customers",
+      "inventory_daily",
+      "orders",
+      "products",
+      "warehouses"
+    ],
+    "llm_calls": 2,
+    "tokens": 1170,
+    "llm_seconds": 2.43,
+    "rows": [
+      {
+        "out_of_stock_product_count": 1
+      }
+    ]
+  },
+  "q16": {
+    "passed": true,
+    "case_id": "case_09",
+    "question": "How many business customers placed at least one order in May 2026?",
+    "status": "answered",
+    "answer": "28 business customers placed at least one order in May 2026.",
+    "sql": "SELECT COUNT(DISTINCT o.customer_id) AS business_customers_may_2026 FROM orders o JOIN customers c ON o.customer_id = c.customer_id WHERE c.segment = 'business' AND o.status = 'completed' AND o.order_ts >= '2026-05-01' AND o.order_ts < '2026-06-01';",
+    "truncated": false,
+    "unverified_numbers": [],
+    "steps": [
+      {
+        "sql": "SELECT COUNT(DISTINCT o.customer_id) AS business_customers_may_2026 FROM orders o JOIN customers c ON o.customer_id = c.customer_id WHERE c.segment = 'business' AND o.status = 'completed' AND o.order_ts >= '2026-05-01' AND o.order_ts < '2026-06-01';",
+        "error": null,
+        "row_count": 1
+      }
+    ],
+    "tables_given": [
+      "customers",
+      "orders",
+      "refunds",
+      "warehouses",
+      "web_funnel_daily"
+    ],
+    "llm_calls": 2,
+    "tokens": 1280,
+    "llm_seconds": 1.13,
+    "rows": [
+      {
+        "business_customers_may_2026": 28
+      }
+    ]
+  },
+  "q17": {
+    "passed": true,
+    "case_id": "case_09",
+    "question": "What was the gross revenue for each customer segment in March 2026?",
+    "status": "answered",
+    "answer": "The gross revenue in March 2026 was 11,441,348.35 INR for the **consumer** segment and 2,877,472.15 INR for the **business** segment.",
+    "sql": "SELECT c.segment AS customer_segment,\n       ROUND(SUM(oi.line_total)::numeric,2) AS gross_revenue_inr\nFROM orders o\nJOIN customers c ON o.customer_id = c.customer_id\nJOIN order_items oi ON o.order_id = oi.order_id\nWHERE o.status = 'completed'\n  AND o.order_ts >= '2026-03-01' AND o.order_ts < '2026-04-01'\nGROUP BY c.segment;",
+    "truncated": false,
+    "unverified_numbers": [],
+    "steps": [
+      {
+        "sql": "SELECT c.segment AS customer_segment,\n       ROUND(SUM(oi.line_total)::numeric,2) AS gross_revenue_inr\nFROM orders o\nJOIN customers c ON o.customer_id = c.customer_id\nJOIN order_items oi ON o.order_id = oi.order_id\nWHERE o.status = 'completed'\n  AND o.order_ts >= '2026-03-01' AND o.order_ts < '2026-04-01'\nGROUP BY c.segment;",
+        "error": null,
+        "row_count": 2
+      }
+    ],
+    "tables_given": [
+      "customers",
+      "order_items",
+      "orders",
+      "refunds"
+    ],
+    "llm_calls": 2,
+    "tokens": 1280,
+    "llm_seconds": 1.17,
+    "rows": [
+      {
+        "customer_segment": "consumer",
+        "gross_revenue_inr": "11441348.35"
+      },
+      {
+        "customer_segment": "business",
+        "gross_revenue_inr": "2877472.15"
+      }
+    ]
+  },
+  "q18": {
+    "passed": true,
+    "case_id": "case_10",
+    "question": "What was the net revenue in May 2026?",
+    "status": "answered",
+    "answer": "The net revenue in May 2026 was 19,847,679.30.",
+    "sql": "SELECT ROUND(COALESCE(rev.total,0) - COALESCE(ref.total,0),2) AS net_revenue_may_2026 FROM ( SELECT SUM(oi.line_total) AS total FROM orders o JOIN order_items oi ON o.order_id = oi.order_id WHERE o.status = 'completed' AND o.order_ts >= '2026-05-01' AND o.order_ts < '2026-06-01' ) rev CROSS JOIN LATERAL ( SELECT SUM(r.amount) AS total FROM refunds r WHERE r.refund_date >= '2026-05-01' AND r.refund_date < '2026-06-01' ) ref;",
+    "truncated": false,
+    "unverified_numbers": [],
+    "steps": [
+      {
+        "sql": "SELECT ROUND(COALESCE(rev.total,0) - COALESCE(ref.total,0),2) AS net_revenue_may_2026 FROM ( SELECT SUM(oi.line_total) AS total FROM orders o JOIN order_items oi ON o.order_id = oi.order_id WHERE o.status = 'completed' AND o.order_ts >= '2026-05-01' AND o.order_ts < '2026-06-01' ) rev CROSS JOIN LATERAL ( SELECT SUM(r.amount) AS total FROM refunds r WHERE r.refund_date >= '2026-05-01' AND r.refund_date < '2026-06-01' ) ref;",
+        "error": null,
+        "row_count": 1
+      }
+    ],
+    "tables_given": [
+      "order_items",
+      "orders",
+      "refunds"
+    ],
+    "llm_calls": 2,
+    "tokens": 1260,
+    "llm_seconds": 1.13,
+    "rows": [
+      {
+        "net_revenue_may_2026": "19847679.30"
+      }
+    ]
+  },
+  "q19": {
+    "passed": true,
+    "case_id": "case_10",
+    "question": "What was our profit margin in May 2026?",
+    "status": "cannot_answer",
+    "answer": "Insufficient data to calculate profit margin as cost information is not available",
+    "sql": null,
+    "truncated": false,
+    "unverified_numbers": [],
+    "steps": [],
+    "tables_given": [
+      "order_items",
+      "orders"
+    ],
+    "llm_calls": 1,
+    "tokens": 633,
+    "llm_seconds": 0.57,
+    "rows": []
+  },
+  "q20": {
+    "passed": true,
+    "case_id": "case_01",
+    "question": "How many employees work at the Mumbai warehouse?",
+    "status": "cannot_answer",
+    "answer": "No employee data available in the listed tables",
+    "sql": null,
+    "truncated": false,
+    "unverified_numbers": [],
+    "steps": [],
+    "tables_given": [
+      "inventory_daily",
+      "orders",
+      "products",
+      "states",
+      "warehouses"
+    ],
+    "llm_calls": 1,
+    "tokens": 821,
+    "llm_seconds": 0.4,
+    "rows": []
+  }
+}

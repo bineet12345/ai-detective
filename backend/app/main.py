@@ -1,12 +1,17 @@
-"""Phase 1 API: browse the cases. It never exposes the answer key."""
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import RedirectResponse
+"""The API: browse the cases and ask questions. It never exposes the answer key."""
+from functools import lru_cache
 
+from fastapi import Depends, FastAPI, HTTPException
+from fastapi.responses import RedirectResponse
+from pydantic import BaseModel, Field
+
+from .agent.analyst import Answer, ask
+from .agent.llm import LLM, LLMError
 from .db import readonly_connection
 from .metrics import compare, daily_revenue
 
-app = FastAPI(title="AI Detective", version="0.1.0",
-              description="Why did sales drop? Phase 1: data and foundation.")
+app = FastAPI(title="AI Detective", version="0.2.0",
+              description="Why did sales drop? Phase 2: one reliable agent.")
 
 
 def find_case(conn, case_id: str) -> dict:
@@ -68,3 +73,30 @@ def get_tables(case_id: str):
             WHERE s.nspname = %s AND c.relkind = 'r'
             GROUP BY c.oid, c.relname ORDER BY c.relname
             """, [case_id]).fetchall()
+
+
+class Question(BaseModel):
+    question: str = Field(min_length=3, max_length=500, examples=["How many orders were completed in March 2026?"])
+
+
+@lru_cache
+def shared_llm() -> LLM:
+    return LLM()  # one shared client, so the pacing covers all requests
+
+
+def get_llm() -> LLM:
+    try:
+        return shared_llm()
+    except LLMError as e:
+        raise HTTPException(503, str(e))
+
+
+@app.post("/cases/{case_id}/ask")
+def ask_question(case_id: str, body: Question, llm=Depends(get_llm)) -> Answer:
+    """Turns a question into SQL, runs it safely and explains the result."""
+    try:
+        return ask(case_id, body.question, llm)
+    except KeyError:
+        raise HTTPException(404, f"No case called {case_id}")
+    except LLMError as e:
+        raise HTTPException(503, str(e))

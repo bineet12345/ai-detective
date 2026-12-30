@@ -2,7 +2,8 @@
 
 Ask why a business number moved. AI agents compete to explain it, and every claim links to the query behind it.
 
-**Status: Phase 1 of 8.** The data and foundation are ready. There are no AI agents yet.
+**Status: Phase 2 of 8.** One agent turns a question into SQL, runs it safely, fixes its own errors and explains the answer.
+Finding causes with several agents comes in Phase 3.
 
 ## Run it
 
@@ -13,6 +14,8 @@ cp .env.example .env
 docker compose up --build
 ```
 
+Put your model key in `.env` as `LLM_API_KEY` before you start. A free Groq key works.
+
 The first start creates about 1.5 million rows. When you see `Application startup complete`, open http://localhost:8000.
 
 ## Useful commands
@@ -21,6 +24,8 @@ Run these in a second terminal while the app is running.
 
 | Task | Command |
 |---|---|
+| Ask the agent | `docker compose exec api python -m app.ask case_01 "How many orders were completed in March 2026?"` |
+| Run the 20-question test | `docker compose exec api python -m evals.run_phase2` |
 | Run the tests | `docker compose exec api pytest` |
 | List the cases | `docker compose exec api python -m app.show_cases` |
 | List the cases with answers | `docker compose exec api python -m app.show_cases --answers` |
@@ -47,9 +52,28 @@ so the answer key holds the true cost of every effect.
 | `backend/app/main.py` | API |
 | `backend/tests/` | Checks that each cause is visible and agents cannot cheat |
 
+## How the agent works
+
+1. **Retrieve:** find the tables and business terms the question needs (BM25 keyword search).
+2. **Write:** the model writes one SQL query, or says the data cannot answer.
+3. **Check and run:** the query passes four safety locks, then runs.
+4. **Repair:** if it fails, the model sees the real error and tries again, up to 3 attempts.
+5. **Explain:** the model writes a short answer. Any number that is not in the result is flagged.
+
+| File | What it does |
+|---|---|
+| `backend/app/agent/retriever.py` | Finds the right tables and terms |
+| `backend/app/agent/glossary.md` | Business definitions, such as net revenue |
+| `backend/app/agent/sql_tool.py` | The safety locks |
+| `backend/app/agent/analyst.py` | The agent loop and the number check |
+| `backend/app/agent/llm.py` | Talks to the model and respects its limits |
+| `backend/evals/` | 20 questions with correct answers |
+
+To use another OpenAI-compatible service, change `LLM_BASE_URL`, `LLM_API_KEY` and `LLM_MODEL` in `.env`.
+
 ## Keeping the agents honest
 
-Agents will connect as `detective_ro`. It can only read, its queries stop after 10 seconds, and it cannot open the
+Agents connect as `detective_ro`. It can only read, its queries stop after 10 seconds, and it cannot open the
 `answer_key` schema. Case names and questions never hint at the cause.
 
 All data is synthetic. No real customers or companies are included.
