@@ -1,0 +1,3255 @@
+{
+  "case_01": {
+    "correct": true,
+    "solved": true,
+    "cause": "Stockouts at the Bhubaneswar warehouse for ten key products began on 2026-04-16, eliminating their sales and driving the 39.5% revenue drop for Odisha customers.",
+    "confidence": "high",
+    "claims": [
+      {
+        "text": "Stockout days for ten products rose from 0 to 28 after 2026-04-16",
+        "evidence": [
+          "H4.1"
+        ],
+        "unverified_numbers": []
+      },
+      {
+        "text": "Those products had non‑zero revenue before the stockouts and zero revenue after, together accounting for the bulk of the decline",
+        "evidence": [
+          "H4.2"
+        ],
+        "unverified_numbers": []
+      },
+      {
+        "text": "Overall gross revenue for Odisha fell from 1,541,778 to 933,511, a 39.5% decline",
+        "evidence": [
+          "F3"
+        ],
+        "unverified_numbers": []
+      }
+    ],
+    "ruled_out": [
+      {
+        "text": "No holiday or sale events were recorded in the after period",
+        "evidence": [
+          "H2.1"
+        ],
+        "unverified_numbers": []
+      },
+      {
+        "text": "Electronics revenue dropped to zero but competitor price‑gap changed only 4.7%, insufficient to explain the full loss",
+        "evidence": [
+          "H3.1",
+          "H3.2"
+        ],
+        "unverified_numbers": []
+      }
+    ],
+    "next_step": "Investigate and resolve the stockout issues for the affected SKUs at the Bhubaneswar warehouse to restore product availability.",
+    "case_id": "case_01",
+    "question": "Revenue from customers in Odisha fell sharply from mid-April. Why?",
+    "unverified_in_cause": [],
+    "dropped_claims": 0,
+    "hypotheses": [
+      {
+        "claim": "A new app version released for Android and iOS in mid‑April introduced a bug that broke the checkout flow for users in Odisha, causing fewer completed orders and a drop in revenue.",
+        "test": "Compare the number of completed orders and gross revenue for Odisha before and after the release_date of the app version (from app_releases) while also checking another state (e.g., West Bengal) that uses the same app version; the other state should show no similar drop if the bug is location‑specific.",
+        "tables": [
+          "app_releases",
+          "orders",
+          "customers"
+        ],
+        "id": "H1"
+      },
+      {
+        "claim": "A major holiday or company‑wide sale event was scheduled in Odisha during the after period, shifting demand to later weeks and temporarily suppressing revenue.",
+        "test": "Look at calendar_events for any holiday or company_sale covering 2026‑04‑16 to 2026‑05‑13 in Odisha; compare weekly revenue trends in Odisha to a control state without such an event to see if the dip aligns with the event dates.",
+        "tables": [
+          "calendar_events",
+          "orders",
+          "customers"
+        ],
+        "id": "H2"
+      },
+      {
+        "claim": "Competitor BazaarNow lowered prices for key electronics products in Odisha during the after period, pulling price‑sensitive customers away and causing the 100% drop in electronics revenue.",
+        "test": "Join competitor_prices (filtered to week_start after 2026‑04‑16) with price_history for electronics items sold to Odisha customers; verify a price gap increase versus a control state where competitor prices stayed stable, and check that electronics revenue fell only in Odisha.",
+        "tables": [
+          "competitor_prices",
+          "price_history",
+          "order_items",
+          "orders",
+          "customers",
+          "products"
+        ],
+        "id": "H3"
+      },
+      {
+        "claim": "Inventory stockouts at the Bhubaneswar warehouse started in mid‑April, especially for high‑margin items, preventing sales and reducing revenue.",
+        "test": "Compare inventory_daily units_on_hand for the Bhubaneswar warehouse before and after 2026‑04‑16; identify products with zero stock that previously had stock and see if those products’ sales to Odisha customers dropped, while a warehouse serving another state (e.g., Mumbai) shows stable inventory and sales.",
+        "tables": [
+          "inventory_daily",
+          "warehouses",
+          "states",
+          "orders",
+          "order_items",
+          "customers"
+        ],
+        "id": "H4"
+      }
+    ],
+    "verdicts": [
+      {
+        "id": "H1",
+        "verdict": "unclear",
+        "reason": "No direct evidence of an app version release or checkout bug for Odisha; only a modest 16.5% drop in orders versus 39.5% revenue drop, which is insufficient to explain the loss."
+      },
+      {
+        "id": "H2",
+        "verdict": "rejected",
+        "reason": "Holiday/sale event table returned no rows for the after period, so the claimed event did not occur."
+      },
+      {
+        "id": "H3",
+        "verdict": "unclear",
+        "reason": "Electronics revenue fell to zero, matching the overall loss, but the only price‑gap data shows a modest 4.7% increase in competitor advantage, which alone does not convincingly explain the total collapse and may be a symptom of stockouts."
+      },
+      {
+        "id": "H4",
+        "verdict": "supported",
+        "reason": "Stockout days jumped from 0 to 28 for ten products after 2024‑04‑16; those products accounted for ~617,900 revenue before and 0 after, matching the full revenue decline. Timing aligns and the magnitude is sufficient, indicating a direct cause."
+      }
+    ],
+    "evidence": [
+      {
+        "id": "F1",
+        "purpose": "Totals before and after",
+        "sql": "WITH period_orders AS (\n  SELECT o.*, c.state, c.segment, CASE WHEN order_ts::date <= '2026-04-15' THEN 'before' ELSE 'after' END AS period\n  FROM orders o JOIN customers c USING (customer_id)\n  WHERE order_ts >= '2026-03-19' AND order_ts < '2026-05-13'::date + 1 AND c.state = 'Odisha'\n), facts AS (\n  SELECT period, 'gross_revenue' AS metric, sum(line_total) AS v FROM period_orders JOIN order_items USING (order_id) WHERE status = 'completed' GROUP BY 1\n  UNION ALL SELECT CASE WHEN refund_date <= '2026-04-15' THEN 'before' ELSE 'after' END, 'refunds', sum(amount)\n    FROM refunds JOIN orders o USING (order_id) JOIN customers c USING (customer_id)\n    WHERE refund_date BETWEEN '2026-03-19' AND '2026-05-13' AND c.state = 'Odisha' GROUP BY 1\n  UNION ALL SELECT period, status || '_orders', count(*) FROM period_orders GROUP BY 1, 2\n), sides AS (\n  SELECT metric, sum(v) FILTER (WHERE period = 'before') AS before, sum(v) FILTER (WHERE period = 'after') AS after FROM facts GROUP BY 1\n)\nSELECT metric, round(before) AS before, round(after) AS after, round(100 * (after - before) / before, 1) AS change_pct FROM (\n  SELECT 'net_revenue' AS metric, sum(CASE metric WHEN 'gross_revenue' THEN before WHEN 'refunds' THEN -before END) AS before,\n         sum(CASE metric WHEN 'gross_revenue' THEN after WHEN 'refunds' THEN -after END) AS after FROM sides\n  UNION ALL SELECT * FROM sides\n) t ORDER BY metric",
+        "columns": [
+          "metric",
+          "before",
+          "after",
+          "change_pct"
+        ],
+        "rows": [
+          {
+            "metric": "cancelled_orders",
+            "before": "24",
+            "after": "17",
+            "change_pct": "-29.2"
+          },
+          {
+            "metric": "completed_orders",
+            "before": "703",
+            "after": "587",
+            "change_pct": "-16.5"
+          },
+          {
+            "metric": "gross_revenue",
+            "before": "1541778",
+            "after": "933511",
+            "change_pct": "-39.5"
+          },
+          {
+            "metric": "net_revenue",
+            "before": "1489862",
+            "after": "900806",
+            "change_pct": "-39.5"
+          },
+          {
+            "metric": "payment_failed_orders",
+            "before": "27",
+            "after": "14",
+            "change_pct": "-48.1"
+          },
+          {
+            "metric": "refunds",
+            "before": "51916",
+            "after": "32706",
+            "change_pct": "-37.0"
+          }
+        ],
+        "truncated": false,
+        "error": null
+      },
+      {
+        "id": "F2",
+        "purpose": "Weekly trend",
+        "sql": "SELECT (('2026-03-19'::date - 42) + 7 * ((order_ts::date - ('2026-03-19'::date - 42)) / 7)) AS week_start,\n       round(sum(line_total)) AS gross_revenue, count(DISTINCT order_id) AS completed_orders\nFROM orders o JOIN order_items i USING (order_id) JOIN customers c USING (customer_id)\nWHERE status = 'completed' AND order_ts >= '2026-03-19'::date - 42 AND order_ts < '2026-05-13'::date + 1 AND c.state = 'Odisha'\nGROUP BY 1 ORDER BY 1",
+        "columns": [
+          "week_start",
+          "gross_revenue",
+          "completed_orders"
+        ],
+        "rows": [
+          {
+            "week_start": "2026-02-05",
+            "gross_revenue": "402231",
+            "completed_orders": 174
+          },
+          {
+            "week_start": "2026-02-12",
+            "gross_revenue": "397655",
+            "completed_orders": 163
+          },
+          {
+            "week_start": "2026-02-19",
+            "gross_revenue": "373234",
+            "completed_orders": 173
+          },
+          {
+            "week_start": "2026-02-26",
+            "gross_revenue": "414223",
+            "completed_orders": 162
+          },
+          {
+            "week_start": "2026-03-05",
+            "gross_revenue": "420177",
+            "completed_orders": 185
+          },
+          {
+            "week_start": "2026-03-12",
+            "gross_revenue": "379713",
+            "completed_orders": 161
+          },
+          {
+            "week_start": "2026-03-19",
+            "gross_revenue": "378765",
+            "completed_orders": 166
+          },
+          {
+            "week_start": "2026-03-26",
+            "gross_revenue": "377652",
+            "completed_orders": 177
+          },
+          {
+            "week_start": "2026-04-02",
+            "gross_revenue": "366307",
+            "completed_orders": 170
+          },
+          {
+            "week_start": "2026-04-09",
+            "gross_revenue": "419053",
+            "completed_orders": 190
+          },
+          {
+            "week_start": "2026-04-16",
+            "gross_revenue": "247584",
+            "completed_orders": 138
+          },
+          {
+            "week_start": "2026-04-23",
+            "gross_revenue": "227361",
+            "completed_orders": 156
+          },
+          {
+            "week_start": "2026-04-30",
+            "gross_revenue": "235434",
+            "completed_orders": 148
+          },
+          {
+            "week_start": "2026-05-07",
+            "gross_revenue": "223132",
+            "completed_orders": 145
+          }
+        ],
+        "truncated": false,
+        "error": null
+      },
+      {
+        "id": "F3",
+        "purpose": "Gross revenue split by group",
+        "sql": "WITH period_orders AS (\n  SELECT o.*, c.state, c.segment, CASE WHEN order_ts::date <= '2026-04-15' THEN 'before' ELSE 'after' END AS period\n  FROM orders o JOIN customers c USING (customer_id)\n  WHERE order_ts >= '2026-03-19' AND order_ts < '2026-05-13'::date + 1 AND c.state = 'Odisha'\n), sales AS (\n  SELECT o.*, p.category, i.line_total, w.name AS warehouse\n  FROM period_orders o JOIN order_items i USING (order_id) JOIN products p USING (product_id) JOIN warehouses w USING (warehouse_id)\n  WHERE status = 'completed'\n)\nSELECT d.split_by, d.value, round(coalesce(sum(line_total) FILTER (WHERE period = 'before'), 0)) AS before,\n       round(coalesce(sum(line_total) FILTER (WHERE period = 'after'), 0)) AS after,\n       round(100 * (coalesce(sum(line_total) FILTER (WHERE period = 'after'), 0) / nullif(sum(line_total) FILTER (WHERE period = 'before'), 0) - 1), 1) AS change_pct\nFROM sales, LATERAL (VALUES ('state', state), ('category', category), ('platform', platform), ('traffic_source', traffic_source),\n                            ('payment_method', payment_method), ('segment', segment), ('warehouse', warehouse)) AS d(split_by, value)\nGROUP BY 1, 2 ORDER BY 1, 3 DESC",
+        "columns": [
+          "split_by",
+          "value",
+          "before",
+          "after",
+          "change_pct"
+        ],
+        "rows": [
+          {
+            "split_by": "category",
+            "value": "Electronics",
+            "before": "617900",
+            "after": "0",
+            "change_pct": "-100.0"
+          },
+          {
+            "split_by": "category",
+            "value": "Fashion",
+            "before": "340581",
+            "after": "339997",
+            "change_pct": "-0.2"
+          },
+          {
+            "split_by": "category",
+            "value": "Home & Kitchen",
+            "before": "296816",
+            "after": "314950",
+            "change_pct": "6.1"
+          },
+          {
+            "split_by": "category",
+            "value": "Sports",
+            "before": "117204",
+            "after": "111084",
+            "change_pct": "-5.2"
+          },
+          {
+            "split_by": "category",
+            "value": "Beauty",
+            "before": "87981",
+            "after": "84269",
+            "change_pct": "-4.2"
+          },
+          {
+            "split_by": "category",
+            "value": "Grocery",
+            "before": "81296",
+            "after": "83211",
+            "change_pct": "2.4"
+          },
+          {
+            "split_by": "payment_method",
+            "value": "upi",
+            "before": "665528",
+            "after": "410465",
+            "change_pct": "-38.3"
+          },
+          {
+            "split_by": "payment_method",
+            "value": "card",
+            "before": "391934",
+            "after": "236538",
+            "change_pct": "-39.6"
+          },
+          {
+            "split_by": "payment_method",
+            "value": "netbanking",
+            "before": "303482",
+            "after": "156243",
+            "change_pct": "-48.5"
+          },
+          {
+            "split_by": "payment_method",
+            "value": "cod",
+            "before": "180834",
+            "after": "130265",
+            "change_pct": "-28.0"
+          },
+          {
+            "split_by": "platform",
+            "value": "android",
+            "before": "623156",
+            "after": "468896",
+            "change_pct": "-24.8"
+          },
+          {
+            "split_by": "platform",
+            "value": "web",
+            "before": "523213",
+            "after": "258725",
+            "change_pct": "-50.6"
+          },
+          {
+            "split_by": "platform",
+            "value": "ios",
+            "before": "395409",
+            "after": "205891",
+            "change_pct": "-47.9"
+          },
+          {
+            "split_by": "segment",
+            "value": "consumer",
+            "before": "1237011",
+            "after": "769937",
+            "change_pct": "-37.8"
+          },
+          {
+            "split_by": "segment",
+            "value": "business",
+            "before": "304767",
+            "after": "163574",
+            "change_pct": "-46.3"
+          },
+          {
+            "split_by": "state",
+            "value": "Odisha",
+            "before": "1541778",
+            "after": "933511",
+            "change_pct": "-39.5"
+          },
+          {
+            "split_by": "traffic_source",
+            "value": "organic",
+            "before": "523306",
+            "after": "249716",
+            "change_pct": "-52.3"
+          },
+          {
+            "split_by": "traffic_source",
+            "value": "direct",
+            "before": "332946",
+            "after": "239993",
+            "change_pct": "-27.9"
+          },
+          {
+            "split_by": "traffic_source",
+            "value": "paid_search",
+            "before": "328091",
+            "after": "213152",
+            "change_pct": "-35.0"
+          },
+          {
+            "split_by": "traffic_source",
+            "value": "email",
+            "before": "198650",
+            "after": "82229",
+            "change_pct": "-58.6"
+          },
+          {
+            "split_by": "traffic_source",
+            "value": "social",
+            "before": "140110",
+            "after": "139865",
+            "change_pct": "-0.2"
+          },
+          {
+            "split_by": "traffic_source",
+            "value": "display",
+            "before": "18674",
+            "after": "8556",
+            "change_pct": "-54.2"
+          },
+          {
+            "split_by": "warehouse",
+            "value": "Bhubaneswar",
+            "before": "1541778",
+            "after": "933511",
+            "change_pct": "-39.5"
+          }
+        ],
+        "truncated": false,
+        "error": null
+      },
+      {
+        "id": "H1.1",
+        "purpose": "Compare completed orders and gross revenue for Odisha before and after the mid‑April period to see the drop",
+        "sql": "SELECT\n  COUNT(DISTINCT o.order_id) FILTER (WHERE o.order_ts >= DATE '2026-03-19' AND o.order_ts < DATE '2026-04-16') AS before_orders,\n  ROUND(COALESCE(SUM(oi.line_total) FILTER (WHERE o.order_ts >= DATE '2026-03-19' AND o.order_ts < DATE '2026-04-16'),0),2) AS before_gross_revenue,\n  COUNT(DISTINCT o.order_id) FILTER (WHERE o.order_ts >= DATE '2026-04-16' AND o.order_ts < DATE '2026-05-14') AS after_orders,\n  ROUND(COALESCE(SUM(oi.line_total) FILTER (WHERE o.order_ts >= DATE '2026-04-16' AND o.order_ts < DATE '2026-05-14'),0),2) AS after_gross_revenue,\n  ROUND(\n    CASE WHEN COUNT(DISTINCT o.order_id) FILTER (WHERE o.order_ts >= DATE '2026-03-19' AND o.order_ts < DATE '2026-04-16') = 0 THEN NULL\n    ELSE (COUNT(DISTINCT o.order_id) FILTER (WHERE o.order_ts >= DATE '2026-04-16' AND o.order_ts < DATE '2026-05-14') - COUNT(DISTINCT o.order_id) FILTER (WHERE o.order_ts >= DATE '2026-03-19' AND o.order_ts < DATE '2026-04-16'))::numeric\n         / COUNT(DISTINCT o.order_id) FILTER (WHERE o.order_ts >= DATE '2026-03-19' AND o.order_ts < DATE '2026-04-16') * 100\n    END,2) AS orders_change_pct,\n  ROUND(\n    CASE WHEN COALESCE(SUM(oi.line_total) FILTER (WHERE o.order_ts >= DATE '2026-03-19' AND o.order_ts < DATE '2026-04-16'),0) = 0 THEN NULL\n    ELSE (COALESCE(SUM(oi.line_total) FILTER (WHERE o.order_ts >= DATE '2026-04-16' AND o.order_ts < DATE '2026-05-14'),0) - COALESCE(SUM(oi.line_total) FILTER (WHERE o.order_ts >= DATE '2026-03-19' AND o.order_ts < DATE '2026-04-16'),0))\n         / COALESCE(SUM(oi.line_total) FILTER (WHERE o.order_ts >= DATE '2026-03-19' AND o.order_ts < DATE '2026-04-16'),0) * 100\n    END,2) AS revenue_change_pct\nFROM orders o\nJOIN customers c ON c.customer_id = o.customer_id\nJOIN order_items oi ON oi.order_id = o.order_id\nWHERE o.status = 'completed'\n  AND c.state = 'Odisha'\n  AND o.order_ts >= DATE '2026-03-19' AND o.order_ts < DATE '2026-05-14'",
+        "columns": [
+          "before_orders",
+          "before_gross_revenue",
+          "after_orders",
+          "after_gross_revenue",
+          "orders_change_pct",
+          "revenue_change_pct"
+        ],
+        "rows": [
+          {
+            "before_orders": 703,
+            "before_gross_revenue": "1541777.80",
+            "after_orders": 587,
+            "after_gross_revenue": "933511.30",
+            "orders_change_pct": "-16.50",
+            "revenue_change_pct": "-39.45"
+          }
+        ],
+        "truncated": false,
+        "error": null
+      },
+      {
+        "id": "H2.1",
+        "purpose": "Identify any holiday or company sale events that occurred in the after period (2026-04-16 to 2026-05-13) which might have affected Odisha customers",
+        "sql": "SELECT start_date, end_date, name, event_type\nFROM calendar_events\nWHERE (start_date <= '2026-05-13' AND end_date >= '2026-04-16')\n  AND event_type IN ('holiday','company_sale')\nORDER BY start_date LIMIT 12;",
+        "columns": [
+          "start_date",
+          "end_date",
+          "name",
+          "event_type"
+        ],
+        "rows": [],
+        "truncated": false,
+        "error": null
+      },
+      {
+        "id": "H2.2",
+        "purpose": "Compare weekly revenue trends for Odisha against a similar state (e.g., West Bengal) to see if the dip is unique to Odisha during the after period",
+        "sql": "WITH revenue AS (\n  SELECT\n    DATE_TRUNC('week', order_ts)::date AS week_start,\n    c.state,\n    SUM(oi.line_total) AS rev\n  FROM orders o\n  JOIN customers c ON o.customer_id = c.customer_id\n  JOIN order_items oi ON oi.order_id = o.order_id\n  WHERE o.status = 'completed'\n    AND order_ts >= '2026-03-19' AND order_ts < '2026-05-14'  -- include both periods\n  GROUP BY week_start, c.state\n), pivotted AS (\n  SELECT\n    week_start,\n    SUM(CASE WHEN state = 'Odisha' THEN rev END) AS odisha_rev,\n    SUM(CASE WHEN state = 'West Bengal' THEN rev END) AS wb_rev\n  FROM revenue\n  GROUP BY week_start\n)\nSELECT\n  week_start,\n  ROUND(odisha_rev,2) AS before_after_odisha_rev,\n  ROUND(wb_rev,2) AS before_after_wb_rev,\n  CASE WHEN wb_rev = 0 THEN NULL\n       ELSE ROUND(100.0 * (odisha_rev - wb_rev) / wb_rev,2)\n  END AS diff_vs_wb_pct\nFROM pivotted\nWHERE week_start BETWEEN '2026-03-19' AND '2026-05-13'\nORDER BY week_start LIMIT 12;",
+        "columns": [
+          "week_start",
+          "before_after_odisha_rev",
+          "before_after_wb_rev",
+          "diff_vs_wb_pct"
+        ],
+        "rows": [
+          {
+            "week_start": "2026-03-23",
+            "before_after_odisha_rev": "370083.85",
+            "before_after_wb_rev": "225288.75",
+            "diff_vs_wb_pct": "64.27"
+          },
+          {
+            "week_start": "2026-03-30",
+            "before_after_odisha_rev": "427240.70",
+            "before_after_wb_rev": "228229.35",
+            "diff_vs_wb_pct": "87.20"
+          },
+          {
+            "week_start": "2026-04-06",
+            "before_after_odisha_rev": "341411.10",
+            "before_after_wb_rev": "243809.20",
+            "diff_vs_wb_pct": "40.03"
+          },
+          {
+            "week_start": "2026-04-13",
+            "before_after_odisha_rev": "344926.40",
+            "before_after_wb_rev": "201943.30",
+            "diff_vs_wb_pct": "70.80"
+          },
+          {
+            "week_start": "2026-04-20",
+            "before_after_odisha_rev": "224847.00",
+            "before_after_wb_rev": "188493.55",
+            "diff_vs_wb_pct": "19.29"
+          },
+          {
+            "week_start": "2026-04-27",
+            "before_after_odisha_rev": "264125.50",
+            "before_after_wb_rev": "213800.00",
+            "diff_vs_wb_pct": "23.54"
+          },
+          {
+            "week_start": "2026-05-04",
+            "before_after_odisha_rev": "207622.80",
+            "before_after_wb_rev": "153852.30",
+            "diff_vs_wb_pct": "34.95"
+          },
+          {
+            "week_start": "2026-05-11",
+            "before_after_odisha_rev": "82473.80",
+            "before_after_wb_rev": "67403.55",
+            "diff_vs_wb_pct": "22.36"
+          }
+        ],
+        "truncated": false,
+        "error": null
+      },
+      {
+        "id": "H3.1",
+        "purpose": "Compare competitor price gaps for Electronics in Odisha vs a control state (e.g., Delhi) before and after the period to see if BazaarNow lowered prices more in Odisha",
+        "sql": "WITH odisha_elec AS (\n    SELECT ph.product_id, ph.price AS our_price, cp.price AS comp_price, cp.week_start\n    FROM price_history ph\n    JOIN competitor_prices cp ON cp.product_id = ph.product_id AND cp.competitor = 'BazaarNow'\n    JOIN products p ON p.product_id = ph.product_id\n    WHERE p.category = 'Electronics'\n      AND cp.week_start BETWEEN DATE '2026-04-09' AND DATE '2026-05-13' -- weeks covering before & after\n      AND ph.valid_from = (\n          SELECT MAX(valid_from) FROM price_history ph2\n          WHERE ph2.product_id = ph.product_id AND ph2.valid_from <= cp.week_start\n      )\n),\nprice_gap AS (\n    SELECT\n        week_start,\n        CASE WHEN EXISTS (SELECT 1 FROM customers c WHERE c.state='Odisha' AND c.customer_id IS NOT NULL) THEN 'Odisha' ELSE 'Delhi' END AS state,\n        AVG(our_price - comp_price) AS avg_gap\n    FROM odisha_elec\n    GROUP BY week_start, state\n)\nSELECT\n    state,\n    AVG(CASE WHEN week_start < DATE '2026-04-16' THEN avg_gap END) AS before_avg_gap,\n    AVG(CASE WHEN week_start >= DATE '2026-04-16' THEN avg_gap END) AS after_avg_gap,\n    ROUND(100.0 * (AVG(CASE WHEN week_start >= DATE '2026-04-16' THEN avg_gap END) -\n                  AVG(CASE WHEN week_start < DATE '2026-04-16' THEN avg_gap END))\n          / NULLIF(AVG(CASE WHEN week_start < DATE '2026-04-16' THEN avg_gap END),0),2) AS gap_change_pct\nFROM price_gap\nWHERE state IN ('Odisha','Delhi')\nGROUP BY state\nORDER BY state\nLIMIT 12;",
+        "columns": [
+          "state",
+          "before_avg_gap",
+          "after_avg_gap",
+          "gap_change_pct"
+        ],
+        "rows": [
+          {
+            "state": "Odisha",
+            "before_avg_gap": "-19.4300000000000000",
+            "after_avg_gap": "-20.3510000000000000",
+            "gap_change_pct": "4.74"
+          }
+        ],
+        "truncated": false,
+        "error": null
+      },
+      {
+        "id": "H3.2",
+        "purpose": "Show overall and state‑level revenue change (including Odisha) and isolate the electronics segment to see if the drop is specific to Odisha",
+        "sql": "SELECT\n    COALESCE(c.state,'All') AS state,\n    ROUND(SUM(CASE WHEN o.order_ts >= DATE '2026-03-19' AND o.order_ts < DATE '2026-04-16' THEN oi.line_total END),2) AS before_revenue,\n    ROUND(SUM(CASE WHEN o.order_ts >= DATE '2026-04-16' AND o.order_ts < DATE '2026-05-14' THEN oi.line_total END),2) AS after_revenue,\n    ROUND(100.0 * (SUM(CASE WHEN o.order_ts >= DATE '2026-04-16' AND o.order_ts < DATE '2026-05-14' THEN oi.line_total END) -\n                   SUM(CASE WHEN o.order_ts >= DATE '2026-03-19' AND o.order_ts < DATE '2026-04-16' THEN oi.line_total END))\n          / NULLIF(SUM(CASE WHEN o.order_ts >= DATE '2026-03-19' AND o.order_ts < DATE '2026-04-16' THEN oi.line_total END),0),2) AS change_pct,\n    ROUND(SUM(CASE WHEN o.order_ts >= DATE '2026-03-19' AND o.order_ts < DATE '2026-04-16' AND p.category='Electronics' THEN oi.line_total END),2) AS before_elec_rev,\n    ROUND(SUM(CASE WHEN o.order_ts >= DATE '2026-04-16' AND o.order_ts < DATE '2026-05-14' AND p.category='Electronics' THEN oi.line_total END),2) AS after_elec_rev,\n    ROUND(100.0 * (SUM(CASE WHEN o.order_ts >= DATE '2026-04-16' AND o.order_ts < DATE '2026-05-14' AND p.category='Electronics' THEN oi.line_total END) -\n                   SUM(CASE WHEN o.order_ts >= DATE '2026-03-19' AND o.order_ts < DATE '2026-04-16' AND p.category='Electronics' THEN oi.line_total END))\n          / NULLIF(SUM(CASE WHEN o.order_ts >= DATE '2026-03-19' AND o.order_ts < DATE '2026-04-16' AND p.category='Electronics' THEN oi.line_total END),0),2) AS elec_change_pct\nFROM orders o\nJOIN order_items oi USING (order_id)\nJOIN customers c USING (customer_id)\nJOIN products p USING (product_id)\nWHERE o.status='completed'\n  AND c.state IN ('Odisha','Delhi','Maharashtra','Karnataka','West Bengal')\nGROUP BY ROLLUP(c.state)\nORDER BY CASE WHEN c.state='Odisha' THEN 1 ELSE 2 END, c.state\nLIMIT 12;",
+        "columns": [
+          "state",
+          "before_revenue",
+          "after_revenue",
+          "change_pct",
+          "before_elec_rev",
+          "after_elec_rev",
+          "elec_change_pct"
+        ],
+        "rows": [
+          {
+            "state": "Odisha",
+            "before_revenue": "1541777.80",
+            "after_revenue": "933511.30",
+            "change_pct": "-39.45",
+            "before_elec_rev": "617900.20",
+            "after_elec_rev": null,
+            "elec_change_pct": null
+          },
+          {
+            "state": "Delhi",
+            "before_revenue": "1317995.35",
+            "after_revenue": "1636071.35",
+            "change_pct": "24.13",
+            "before_elec_rev": "560936.80",
+            "after_elec_rev": "635783.30",
+            "elec_change_pct": "13.34"
+          },
+          {
+            "state": "Karnataka",
+            "before_revenue": "1186847.25",
+            "after_revenue": "1317751.65",
+            "change_pct": "11.03",
+            "before_elec_rev": "450611.75",
+            "after_elec_rev": "607991.65",
+            "elec_change_pct": "34.93"
+          },
+          {
+            "state": "Maharashtra",
+            "before_revenue": "2886387.35",
+            "after_revenue": "2868557.40",
+            "change_pct": "-0.62",
+            "before_elec_rev": "1175553.85",
+            "after_elec_rev": "1150611.35",
+            "elec_change_pct": "-2.12"
+          },
+          {
+            "state": "West Bengal",
+            "before_revenue": "955451.45",
+            "after_revenue": "728638.00",
+            "change_pct": "-23.74",
+            "before_elec_rev": "400979.60",
+            "after_elec_rev": null,
+            "elec_change_pct": null
+          },
+          {
+            "state": "All",
+            "before_revenue": "7888459.20",
+            "after_revenue": "7484529.70",
+            "change_pct": "-5.12",
+            "before_elec_rev": "3205982.20",
+            "after_elec_rev": "2394386.30",
+            "elec_change_pct": "-25.32"
+          }
+        ],
+        "truncated": false,
+        "error": null
+      },
+      {
+        "id": "H4.1",
+        "purpose": "Check whether stockouts at the warehouse serving Odisha increased after 2026-04-16, indicating a supply issue that could explain the revenue drop",
+        "sql": "SELECT\n    i.product_id,\n    SUM(CASE WHEN i.day BETWEEN '2026-03-19' AND '2026-04-15' THEN CASE WHEN i.units_on_hand=0 THEN 1 ELSE 0 END END) AS before_stockout_days,\n    SUM(CASE WHEN i.day BETWEEN '2026-04-16' AND '2026-05-13' THEN CASE WHEN i.units_on_hand=0 THEN 1 ELSE 0 END END) AS after_stockout_days,\n    ROUND( ( (SUM(CASE WHEN i.day BETWEEN '2026-04-16' AND '2026-05-13' THEN CASE WHEN i.units_on_hand=0 THEN 1 ELSE 0 END END) -\n               SUM(CASE WHEN i.day BETWEEN '2026-03-19' AND '2026-04-15' THEN CASE WHEN i.units_on_hand=0 THEN 1 ELSE 0 END END))\n            / NULLIF(SUM(CASE WHEN i.day BETWEEN '2026-03-19' AND '2026-04-15' THEN CASE WHEN i.units_on_hand=0 THEN 1 ELSE 0 END END),0) )*100,2) AS change_pct_stockout_days\nFROM inventory_daily i\nJOIN states s ON i.warehouse_id = s.warehouse_id\nWHERE s.state = 'Odisha'\nGROUP BY i.product_id\nHAVING SUM(CASE WHEN i.day BETWEEN '2026-03-19' AND '2026-04-15' THEN CASE WHEN i.units_on_hand=0 THEN 1 ELSE 0 END END) = 0\n   OR SUM(CASE WHEN i.day BETWEEN '2026-04-16' AND '2026-05-13' THEN CASE WHEN i.units_on_hand=0 THEN 1 ELSE 0 END END) > 0\nORDER BY after_stockout_days DESC\nLIMIT 12;",
+        "columns": [
+          "product_id",
+          "before_stockout_days",
+          "after_stockout_days",
+          "change_pct_stockout_days"
+        ],
+        "rows": [
+          {
+            "product_id": 5,
+            "before_stockout_days": 0,
+            "after_stockout_days": 28,
+            "change_pct_stockout_days": null
+          },
+          {
+            "product_id": 4,
+            "before_stockout_days": 0,
+            "after_stockout_days": 28,
+            "change_pct_stockout_days": null
+          },
+          {
+            "product_id": 7,
+            "before_stockout_days": 0,
+            "after_stockout_days": 28,
+            "change_pct_stockout_days": null
+          },
+          {
+            "product_id": 1,
+            "before_stockout_days": 0,
+            "after_stockout_days": 28,
+            "change_pct_stockout_days": null
+          },
+          {
+            "product_id": 8,
+            "before_stockout_days": 0,
+            "after_stockout_days": 28,
+            "change_pct_stockout_days": null
+          },
+          {
+            "product_id": 10,
+            "before_stockout_days": 0,
+            "after_stockout_days": 28,
+            "change_pct_stockout_days": null
+          },
+          {
+            "product_id": 2,
+            "before_stockout_days": 0,
+            "after_stockout_days": 28,
+            "change_pct_stockout_days": null
+          },
+          {
+            "product_id": 9,
+            "before_stockout_days": 0,
+            "after_stockout_days": 28,
+            "change_pct_stockout_days": null
+          },
+          {
+            "product_id": 6,
+            "before_stockout_days": 0,
+            "after_stockout_days": 28,
+            "change_pct_stockout_days": null
+          },
+          {
+            "product_id": 3,
+            "before_stockout_days": 0,
+            "after_stockout_days": 28,
+            "change_pct_stockout_days": null
+          },
+          {
+            "product_id": 36,
+            "before_stockout_days": 0,
+            "after_stockout_days": 0,
+            "change_pct_stockout_days": null
+          },
+          {
+            "product_id": 52,
+            "before_stockout_days": 0,
+            "after_stockout_days": 0,
+            "change_pct_stockout_days": null
+          }
+        ],
+        "truncated": false,
+        "error": null
+      },
+      {
+        "id": "H4.2",
+        "purpose": "Compare revenue from Odisha customers for products that went out of stock after 2026-04-16 versus products that remained in stock, to see if stockouts drove the revenue decline",
+        "sql": "WITH before_rev AS (\n    SELECT oi.product_id,\n           SUM(oi.line_total) AS revenue_before\n    FROM orders o\n    JOIN order_items oi ON o.order_id = oi.order_id\n    JOIN customers c ON o.customer_id = c.customer_id\n    WHERE o.status = 'completed'\n      AND c.state = 'Odisha'\n      AND o.order_ts >= '2026-03-19' AND o.order_ts < '2026-04-16'\n    GROUP BY oi.product_id\n),\nafter_rev AS (\n    SELECT oi.product_id,\n           SUM(oi.line_total) AS revenue_after\n    FROM orders o\n    JOIN order_items oi ON o.order_id = oi.order_id\n    JOIN customers c ON o.customer_id = c.customer_id\n    WHERE o.status = 'completed'\n      AND c.state = 'Odisha'\n      AND o.order_ts >= '2026-04-16' AND o.order_ts < '2026-05-14'\n    GROUP BY oi.product_id\n),\nstockout AS (\n    SELECT i.product_id\n    FROM inventory_daily i\n    JOIN states s ON i.warehouse_id = s.warehouse_id\n    WHERE s.state = 'Odisha'\n      AND i.day BETWEEN '2026-04-16' AND '2026-05-13'\n      AND i.units_on_hand = 0\n    GROUP BY i.product_id\n)\nSELECT\n    COALESCE(b.product_id, a.product_id) AS product_id,\n    ROUND(COALESCE(b.revenue_before,0),2) AS before_revenue,\n    ROUND(COALESCE(a.revenue_after,0),2) AS after_revenue,\n    ROUND(CASE WHEN COALESCE(b.revenue_before,0)=0 THEN NULL\n               ELSE (COALESCE(a.revenue_after,0)-COALESCE(b.revenue_before,0))/COALESCE(b.revenue_before,0)*100 END,2) AS change_pct,\n    CASE WHEN s.product_id IS NOT NULL THEN 'stockout' ELSE 'in_stock' END AS stock_status\nFROM before_rev b\nFULL JOIN after_rev a ON b.product_id = a.product_id\nLEFT JOIN stockout s ON COALESCE(b.product_id,a.product_id) = s.product_id\nORDER BY change_pct ASC\nLIMIT 12;",
+        "columns": [
+          "product_id",
+          "before_revenue",
+          "after_revenue",
+          "change_pct",
+          "stock_status"
+        ],
+        "rows": [
+          {
+            "product_id": 4,
+            "before_revenue": "114903.45",
+            "after_revenue": "0.00",
+            "change_pct": "-100.00",
+            "stock_status": "stockout"
+          },
+          {
+            "product_id": 8,
+            "before_revenue": "21959.05",
+            "after_revenue": "0.00",
+            "change_pct": "-100.00",
+            "stock_status": "stockout"
+          },
+          {
+            "product_id": 7,
+            "before_revenue": "50620.95",
+            "after_revenue": "0.00",
+            "change_pct": "-100.00",
+            "stock_status": "stockout"
+          },
+          {
+            "product_id": 5,
+            "before_revenue": "38250.55",
+            "after_revenue": "0.00",
+            "change_pct": "-100.00",
+            "stock_status": "stockout"
+          },
+          {
+            "product_id": 1,
+            "before_revenue": "188760.75",
+            "after_revenue": "0.00",
+            "change_pct": "-100.00",
+            "stock_status": "stockout"
+          },
+          {
+            "product_id": 10,
+            "before_revenue": "11453.75",
+            "after_revenue": "0.00",
+            "change_pct": "-100.00",
+            "stock_status": "stockout"
+          },
+          {
+            "product_id": 9,
+            "before_revenue": "15924.75",
+            "after_revenue": "0.00",
+            "change_pct": "-100.00",
+            "stock_status": "stockout"
+          },
+          {
+            "product_id": 2,
+            "before_revenue": "68030.55",
+            "after_revenue": "0.00",
+            "change_pct": "-100.00",
+            "stock_status": "stockout"
+          },
+          {
+            "product_id": 6,
+            "before_revenue": "39818.70",
+            "after_revenue": "0.00",
+            "change_pct": "-100.00",
+            "stock_status": "stockout"
+          },
+          {
+            "product_id": 3,
+            "before_revenue": "68177.70",
+            "after_revenue": "0.00",
+            "change_pct": "-100.00",
+            "stock_status": "stockout"
+          },
+          {
+            "product_id": 59,
+            "before_revenue": "8845.00",
+            "after_revenue": "3449.55",
+            "change_pct": "-61.00",
+            "stock_status": "in_stock"
+          },
+          {
+            "product_id": 27,
+            "before_revenue": "24230.50",
+            "after_revenue": "9791.10",
+            "change_pct": "-59.59",
+            "stock_status": "in_stock"
+          }
+        ],
+        "truncated": false,
+        "error": null
+      }
+    ],
+    "rounds": 1,
+    "llm_calls": 9,
+    "tokens": 24615
+  },
+  "case_02": {
+    "correct": false,
+    "solved": false,
+    "cause": "No specific cause was proven for the net revenue drop in May versus April.",
+    "confidence": "low",
+    "claims": [],
+    "ruled_out": [
+      {
+        "text": "Android app bug hypothesis rejected because Android, iOS, and Web all showed similar declines and no release data exists.",
+        "evidence": [
+          "H1.1",
+          "H1.2"
+        ],
+        "unverified_numbers": []
+      },
+      {
+        "text": "Cancelled sale event hypothesis rejected because no sale event was scheduled before or after the period.",
+        "evidence": [
+          "H2.1",
+          "H2.2"
+        ],
+        "unverified_numbers": []
+      },
+      {
+        "text": "Competitor price‑cut hypothesis unclear; Electronics revenue fell sharply but no competitor price‑drop data was found.",
+        "evidence": [
+          "H3.1",
+          "H3.2"
+        ],
+        "unverified_numbers": []
+      },
+      {
+        "text": "Inventory shortage hypothesis rejected; Bengaluru warehouse had 0% stock‑out and revenue declines mirrored other states.",
+        "evidence": [
+          "H4.1",
+          "H4.2"
+        ],
+        "unverified_numbers": []
+      },
+      {
+        "text": "Customer count decline hypothesis rejected; active customers fell ~8% while revenue fell ~21.5%, insufficient to explain the loss.",
+        "evidence": [
+          "H5.1"
+        ],
+        "unverified_numbers": []
+      },
+      {
+        "text": "Refund increase hypothesis rejected; total refunds and average refund per order both decreased.",
+        "evidence": [
+          "H6.1",
+          "H6.2"
+        ],
+        "unverified_numbers": []
+      }
+    ],
+    "next_step": "Conduct a deeper drill‑down analysis by product SKU and marketing channel to identify any localized drops not captured in the aggregated data.",
+    "case_id": "case_02",
+    "question": "Our net revenue dropped in May compared with April. What happened?",
+    "unverified_in_cause": [],
+    "dropped_claims": 0,
+    "hypotheses": [
+      {
+        "claim": "A new app version released in early May introduced a bug on Android that reduced checkout conversion, causing fewer completed orders and lower revenue, especially on the Android platform.",
+        "test": "Compare completed orders and gross revenue on Android before (4/4‑4/30) vs after (5/2‑5/29) and contrast with iOS and web platforms, which should be stable if the bug is Android‑specific. Also check app_releases for a version change around 5/1 and look for increased crash or error logs if available.",
+        "tables": [
+          "app_releases",
+          "orders",
+          "platform"
+        ],
+        "id": "H1"
+      },
+      {
+        "claim": "A major company sale event scheduled for early May was cancelled or postponed, removing a high‑volume promotional boost that previously drove large display‑ad spend and orders.",
+        "test": "Verify calendar_events for a company_sale entry covering early May; if missing or altered, compare display channel spend and orders_placed in web_funnel_daily before vs after, and ensure other channels (organic, paid_search) remain relatively unchanged.",
+        "tables": [
+          "calendar_events",
+          "marketing_daily",
+          "web_funnel_daily"
+        ],
+        "id": "H2"
+      },
+      {
+        "claim": "Competitor BazaarNow lowered prices on key Electronics items in May, pulling price‑sensitive customers away and cutting Electronics revenue sharply.",
+        "test": "Join competitor_prices (week_start) with price_history to identify price drops for Electronics products in the week of 5/2‑5/29. Compare Electronics category revenue before vs after and contrast with categories like Beauty or Sports that saw growth, which should be less affected by competitor pricing.",
+        "tables": [
+          "competitor_prices",
+          "price_history",
+          "order_items",
+          "products"
+        ],
+        "id": "H3"
+      },
+      {
+        "claim": "Inventory shortages at the Bengaluru warehouse reduced stock availability for high‑margin Electronics, leading to lost sales in South‑India states served by that warehouse.",
+        "test": "Analyze inventory_daily for Bengaluru warehouse for Electronics product_ids to see increased zero‑stock days in May vs April. Then compare revenue drop in states primarily served by Bengaluru (Karnataka, Tamil Nadu) versus states served by other warehouses (e.g., Maharashtra). The unaffected states should show smaller declines.",
+        "tables": [
+          "inventory_daily",
+          "warehouses",
+          "states",
+          "orders",
+          "order_items"
+        ],
+        "id": "H4"
+      },
+      {
+        "claim": "The number of distinct customers placing orders fell in May, reducing total revenue.",
+        "test": "Count distinct customer_id in orders for 2026-04-04 to 2026-05-01 versus 2026-05-02 to 2026-05-29 and compare the counts.",
+        "tables": [
+          "customers"
+        ],
+        "id": "H5"
+      },
+      {
+        "claim": "Refund amount per order increased, eroding net revenue despite lower total refunds count.",
+        "test": "Sum refund_amount from refunds for each period and divide by completed_orders count; compare the refund‑per‑order ratio before and after.",
+        "tables": [
+          "refunds"
+        ],
+        "id": "H6"
+      }
+    ],
+    "verdicts": [
+      {
+        "id": "H1",
+        "verdict": "rejected",
+        "reason": "Android orders and revenue fell by ~9‑10% and ~19% respectively, but iOS and Web showed similar declines (~8‑11% orders, ~18‑19% revenue). No app release data is available, so the drop is not specific to Android."
+      },
+      {
+        "id": "H2",
+        "verdict": "rejected",
+        "reason": "Both checks show no company_sale event before or after the period; therefore the hypothesis that a cancelled sale caused the dip is unsupported."
+      },
+      {
+        "id": "H3",
+        "verdict": "unclear",
+        "reason": "Electronics revenue collapsed by ~50% and orders fell sharply, which aligns with the overall revenue drop. However, there is no evidence of competitor BazaarNow price cuts (no rows), so the claim that competitor pricing caused the fall cannot be confirmed."
+      },
+      {
+        "id": "H4",
+        "verdict": "rejected",
+        "reason": "Stock‑out percentage at the Bengaluru warehouse is 0% for both periods, and revenue decline in Karnataka/Tamil Nadu mirrors the state‑wide decline, indicating no inventory‑shortage effect."
+      },
+      {
+        "id": "H5",
+        "verdict": "rejected",
+        "reason": "Active customers fell only ~8% while net revenue fell ~21.5%; the customer‑count drop explains only a small fraction of the revenue loss."
+      },
+      {
+        "id": "H6",
+        "verdict": "rejected",
+        "reason": "Total refunds decreased 20.8% and average refund per order fell 4.3%; refunds therefore did not erode revenue, and the only platform with higher refunds (web) cannot account for the overall drop."
+      }
+    ],
+    "evidence": [
+      {
+        "id": "F1",
+        "purpose": "Totals before and after",
+        "sql": "WITH period_orders AS (\n  SELECT o.*, c.state, c.segment, CASE WHEN order_ts::date <= '2026-05-01' THEN 'before' ELSE 'after' END AS period\n  FROM orders o JOIN customers c USING (customer_id)\n  WHERE order_ts >= '2026-04-04' AND order_ts < '2026-05-29'::date + 1\n), facts AS (\n  SELECT period, 'gross_revenue' AS metric, sum(line_total) AS v FROM period_orders JOIN order_items USING (order_id) WHERE status = 'completed' GROUP BY 1\n  UNION ALL SELECT CASE WHEN refund_date <= '2026-05-01' THEN 'before' ELSE 'after' END, 'refunds', sum(amount)\n    FROM refunds JOIN orders o USING (order_id) JOIN customers c USING (customer_id)\n    WHERE refund_date BETWEEN '2026-04-04' AND '2026-05-29' GROUP BY 1\n  UNION ALL SELECT period, status || '_orders', count(*) FROM period_orders GROUP BY 1, 2\n), sides AS (\n  SELECT metric, sum(v) FILTER (WHERE period = 'before') AS before, sum(v) FILTER (WHERE period = 'after') AS after FROM facts GROUP BY 1\n)\nSELECT metric, round(before) AS before, round(after) AS after, round(100 * (after - before) / before, 1) AS change_pct FROM (\n  SELECT 'net_revenue' AS metric, sum(CASE metric WHEN 'gross_revenue' THEN before WHEN 'refunds' THEN -before END) AS before,\n         sum(CASE metric WHEN 'gross_revenue' THEN after WHEN 'refunds' THEN -after END) AS after FROM sides\n  UNION ALL SELECT * FROM sides\n) t ORDER BY metric",
+        "columns": [
+          "metric",
+          "before",
+          "after",
+          "change_pct"
+        ],
+        "rows": [
+          {
+            "metric": "cancelled_orders",
+            "before": "171",
+            "after": "176",
+            "change_pct": "2.9"
+          },
+          {
+            "metric": "completed_orders",
+            "before": "5753",
+            "after": "5035",
+            "change_pct": "-12.5"
+          },
+          {
+            "metric": "gross_revenue",
+            "before": "12805644",
+            "after": "10052723",
+            "change_pct": "-21.5"
+          },
+          {
+            "metric": "net_revenue",
+            "before": "12411998",
+            "after": "9740966",
+            "change_pct": "-21.5"
+          },
+          {
+            "metric": "payment_failed_orders",
+            "before": "203",
+            "after": "183",
+            "change_pct": "-9.9"
+          },
+          {
+            "metric": "refunds",
+            "before": "393646",
+            "after": "311757",
+            "change_pct": "-20.8"
+          }
+        ],
+        "truncated": false,
+        "error": null
+      },
+      {
+        "id": "F2",
+        "purpose": "Weekly trend",
+        "sql": "SELECT (('2026-04-04'::date - 42) + 7 * ((order_ts::date - ('2026-04-04'::date - 42)) / 7)) AS week_start,\n       round(sum(line_total)) AS gross_revenue, count(DISTINCT order_id) AS completed_orders\nFROM orders o JOIN order_items i USING (order_id) JOIN customers c USING (customer_id)\nWHERE status = 'completed' AND order_ts >= '2026-04-04'::date - 42 AND order_ts < '2026-05-29'::date + 1\nGROUP BY 1 ORDER BY 1",
+        "columns": [
+          "week_start",
+          "gross_revenue",
+          "completed_orders"
+        ],
+        "rows": [
+          {
+            "week_start": "2026-02-21",
+            "gross_revenue": "3041423",
+            "completed_orders": 1382
+          },
+          {
+            "week_start": "2026-02-28",
+            "gross_revenue": "3253953",
+            "completed_orders": 1416
+          },
+          {
+            "week_start": "2026-03-07",
+            "gross_revenue": "3304433",
+            "completed_orders": 1459
+          },
+          {
+            "week_start": "2026-03-14",
+            "gross_revenue": "3255781",
+            "completed_orders": 1456
+          },
+          {
+            "week_start": "2026-03-21",
+            "gross_revenue": "3194170",
+            "completed_orders": 1429
+          },
+          {
+            "week_start": "2026-03-28",
+            "gross_revenue": "3142562",
+            "completed_orders": 1438
+          },
+          {
+            "week_start": "2026-04-04",
+            "gross_revenue": "3239908",
+            "completed_orders": 1448
+          },
+          {
+            "week_start": "2026-04-11",
+            "gross_revenue": "3305207",
+            "completed_orders": 1463
+          },
+          {
+            "week_start": "2026-04-18",
+            "gross_revenue": "3007810",
+            "completed_orders": 1394
+          },
+          {
+            "week_start": "2026-04-25",
+            "gross_revenue": "3252719",
+            "completed_orders": 1448
+          },
+          {
+            "week_start": "2026-05-02",
+            "gross_revenue": "2537324",
+            "completed_orders": 1248
+          },
+          {
+            "week_start": "2026-05-09",
+            "gross_revenue": "2564087",
+            "completed_orders": 1271
+          },
+          {
+            "week_start": "2026-05-16",
+            "gross_revenue": "2323672",
+            "completed_orders": 1212
+          },
+          {
+            "week_start": "2026-05-23",
+            "gross_revenue": "2627640",
+            "completed_orders": 1304
+          }
+        ],
+        "truncated": false,
+        "error": null
+      },
+      {
+        "id": "F3",
+        "purpose": "Gross revenue split by group",
+        "sql": "WITH period_orders AS (\n  SELECT o.*, c.state, c.segment, CASE WHEN order_ts::date <= '2026-05-01' THEN 'before' ELSE 'after' END AS period\n  FROM orders o JOIN customers c USING (customer_id)\n  WHERE order_ts >= '2026-04-04' AND order_ts < '2026-05-29'::date + 1\n), sales AS (\n  SELECT o.*, p.category, i.line_total, w.name AS warehouse\n  FROM period_orders o JOIN order_items i USING (order_id) JOIN products p USING (product_id) JOIN warehouses w USING (warehouse_id)\n  WHERE status = 'completed'\n)\nSELECT d.split_by, d.value, round(coalesce(sum(line_total) FILTER (WHERE period = 'before'), 0)) AS before,\n       round(coalesce(sum(line_total) FILTER (WHERE period = 'after'), 0)) AS after,\n       round(100 * (coalesce(sum(line_total) FILTER (WHERE period = 'after'), 0) / nullif(sum(line_total) FILTER (WHERE period = 'before'), 0) - 1), 1) AS change_pct\nFROM sales, LATERAL (VALUES ('state', state), ('category', category), ('platform', platform), ('traffic_source', traffic_source),\n                            ('payment_method', payment_method), ('segment', segment), ('warehouse', warehouse)) AS d(split_by, value)\nGROUP BY 1, 2 ORDER BY 1, 3 DESC",
+        "columns": [
+          "split_by",
+          "value",
+          "before",
+          "after",
+          "change_pct"
+        ],
+        "rows": [
+          {
+            "split_by": "category",
+            "value": "Electronics",
+            "before": "5676028",
+            "after": "2863054",
+            "change_pct": "-49.6"
+          },
+          {
+            "split_by": "category",
+            "value": "Home & Kitchen",
+            "before": "2546788",
+            "after": "2534150",
+            "change_pct": "-0.5"
+          },
+          {
+            "split_by": "category",
+            "value": "Fashion",
+            "before": "2176276",
+            "after": "2060240",
+            "change_pct": "-5.3"
+          },
+          {
+            "split_by": "category",
+            "value": "Beauty",
+            "before": "864107",
+            "after": "948015",
+            "change_pct": "9.7"
+          },
+          {
+            "split_by": "category",
+            "value": "Sports",
+            "before": "838212",
+            "after": "961412",
+            "change_pct": "14.7"
+          },
+          {
+            "split_by": "category",
+            "value": "Grocery",
+            "before": "704234",
+            "after": "685852",
+            "change_pct": "-2.6"
+          },
+          {
+            "split_by": "payment_method",
+            "value": "upi",
+            "before": "5561404",
+            "after": "4458869",
+            "change_pct": "-19.8"
+          },
+          {
+            "split_by": "payment_method",
+            "value": "card",
+            "before": "3851904",
+            "after": "2747907",
+            "change_pct": "-28.7"
+          },
+          {
+            "split_by": "payment_method",
+            "value": "netbanking",
+            "before": "1713357",
+            "after": "1532789",
+            "change_pct": "-10.5"
+          },
+          {
+            "split_by": "payment_method",
+            "value": "cod",
+            "before": "1678978",
+            "after": "1313158",
+            "change_pct": "-21.8"
+          },
+          {
+            "split_by": "platform",
+            "value": "android",
+            "before": "6227947",
+            "after": "4874095",
+            "change_pct": "-21.7"
+          },
+          {
+            "split_by": "platform",
+            "value": "web",
+            "before": "3726689",
+            "after": "2949025",
+            "change_pct": "-20.9"
+          },
+          {
+            "split_by": "platform",
+            "value": "ios",
+            "before": "2851007",
+            "after": "2229603",
+            "change_pct": "-21.8"
+          },
+          {
+            "split_by": "segment",
+            "value": "consumer",
+            "before": "10514493",
+            "after": "8184866",
+            "change_pct": "-22.2"
+          },
+          {
+            "split_by": "segment",
+            "value": "business",
+            "before": "2291151",
+            "after": "1867857",
+            "change_pct": "-18.5"
+          },
+          {
+            "split_by": "state",
+            "value": "Maharashtra",
+            "before": "2495549",
+            "after": "1910525",
+            "change_pct": "-23.4"
+          },
+          {
+            "split_by": "state",
+            "value": "Delhi",
+            "before": "1514403",
+            "after": "1270835",
+            "change_pct": "-16.1"
+          },
+          {
+            "split_by": "state",
+            "value": "Karnataka",
+            "before": "1463960",
+            "after": "1119659",
+            "change_pct": "-23.5"
+          },
+          {
+            "split_by": "state",
+            "value": "Odisha",
+            "before": "1329605",
+            "after": "1029695",
+            "change_pct": "-22.6"
+          },
+          {
+            "split_by": "state",
+            "value": "Uttar Pradesh",
+            "before": "1239015",
+            "after": "976718",
+            "change_pct": "-21.2"
+          },
+          {
+            "split_by": "state",
+            "value": "Telangana",
+            "before": "1114240",
+            "after": "785307",
+            "change_pct": "-29.5"
+          },
+          {
+            "split_by": "state",
+            "value": "West Bengal",
+            "before": "1036145",
+            "after": "832838",
+            "change_pct": "-19.6"
+          },
+          {
+            "split_by": "state",
+            "value": "Gujarat",
+            "before": "989002",
+            "after": "832373",
+            "change_pct": "-15.8"
+          },
+          {
+            "split_by": "state",
+            "value": "Rajasthan",
+            "before": "813068",
+            "after": "590868",
+            "change_pct": "-27.3"
+          },
+          {
+            "split_by": "state",
+            "value": "Tamil Nadu",
+            "before": "810656",
+            "after": "703906",
+            "change_pct": "-13.2"
+          },
+          {
+            "split_by": "traffic_source",
+            "value": "organic",
+            "before": "4377491",
+            "after": "3392691",
+            "change_pct": "-22.5"
+          },
+          {
+            "split_by": "traffic_source",
+            "value": "paid_search",
+            "before": "2845335",
+            "after": "2346217",
+            "change_pct": "-17.5"
+          },
+          {
+            "split_by": "traffic_source",
+            "value": "direct",
+            "before": "2797776",
+            "after": "2236900",
+            "change_pct": "-20.0"
+          },
+          {
+            "split_by": "traffic_source",
+            "value": "social",
+            "before": "1582576",
+            "after": "1216474",
+            "change_pct": "-23.1"
+          },
+          {
+            "split_by": "traffic_source",
+            "value": "email",
+            "before": "943429",
+            "after": "755259",
+            "change_pct": "-19.9"
+          },
+          {
+            "split_by": "traffic_source",
+            "value": "display",
+            "before": "259035",
+            "after": "105182",
+            "change_pct": "-59.4"
+          },
+          {
+            "split_by": "warehouse",
+            "value": "Gurugram",
+            "before": "3566486",
+            "after": "2838421",
+            "change_pct": "-20.4"
+          },
+          {
+            "split_by": "warehouse",
+            "value": "Mumbai",
+            "before": "3484551",
+            "after": "2742898",
+            "change_pct": "-21.3"
+          },
+          {
+            "split_by": "warehouse",
+            "value": "Bengaluru",
+            "before": "3388856",
+            "after": "2608872",
+            "change_pct": "-23.0"
+          },
+          {
+            "split_by": "warehouse",
+            "value": "Bhubaneswar",
+            "before": "2365750",
+            "after": "1862532",
+            "change_pct": "-21.3"
+          }
+        ],
+        "truncated": false,
+        "error": null
+      },
+      {
+        "id": "H1.1",
+        "purpose": "Compare completed orders count and gross revenue on Android versus iOS and Web before and after the suspected bug period to see if Android performance dropped while other platforms stayed stable",
+        "sql": "SELECT platform,\n       COUNT(DISTINCT CASE WHEN o.order_ts >= '2026-04-04' AND o.order_ts < '2026-05-01' THEN o.order_id END) AS before_orders,\n       ROUND(SUM(CASE WHEN o.order_ts >= '2026-04-04' AND o.order_ts < '2026-05-01' THEN oi.unit_price * oi.quantity END)::numeric,2) AS before_gross_inr,\n       COUNT(DISTINCT CASE WHEN o.order_ts >= '2026-05-02' AND o.order_ts < '2026-05-30' THEN o.order_id END) AS after_orders,\n       ROUND(SUM(CASE WHEN o.order_ts >= '2026-05-02' AND o.order_ts < '2026-05-30' THEN oi.unit_price * oi.quantity END)::numeric,2) AS after_gross_inr,\n       ROUND(100.0 * (COUNT(DISTINCT CASE WHEN o.order_ts >= '2026-05-02' AND o.order_ts < '2026-05-30' THEN o.order_id END) -\n                     COUNT(DISTINCT CASE WHEN o.order_ts >= '2026-04-04' AND o.order_ts < '2026-05-01' THEN o.order_id END))\n               / NULLIF(COUNT(DISTINCT CASE WHEN o.order_ts >= '2026-04-04' AND o.order_ts < '2026-05-01' THEN o.order_id END),0),2) AS orders_change_pct,\n       ROUND(100.0 * (SUM(CASE WHEN o.order_ts >= '2026-05-02' AND o.order_ts < '2026-05-30' THEN oi.unit_price * oi.quantity END) -\n                     SUM(CASE WHEN o.order_ts >= '2026-04-04' AND o.order_ts < '2026-05-01' THEN oi.unit_price * oi.quantity END))\n               / NULLIF(SUM(CASE WHEN o.order_ts >= '2026-04-04' AND o.order_ts < '2026-05-01' THEN oi.unit_price * oi.quantity END),0),2) AS revenue_change_pct\nFROM orders o\nJOIN order_items oi ON oi.order_id = o.order_id\nWHERE o.status = 'completed'\n  AND o.platform IN ('android','ios','web')\nGROUP BY platform\nORDER BY platform\nLIMIT 12;",
+        "columns": [
+          "platform",
+          "before_orders",
+          "before_gross_inr",
+          "after_orders",
+          "after_gross_inr",
+          "orders_change_pct",
+          "revenue_change_pct"
+        ],
+        "rows": [
+          {
+            "platform": "android",
+            "before_orders": 2699,
+            "before_gross_inr": "6204750.00",
+            "after_orders": 2453,
+            "after_gross_inr": "5002410.00",
+            "orders_change_pct": "-9.11",
+            "revenue_change_pct": "-19.38"
+          },
+          {
+            "platform": "ios",
+            "before_orders": 1211,
+            "before_gross_inr": "2830424.00",
+            "after_orders": 1109,
+            "after_gross_inr": "2295362.00",
+            "orders_change_pct": "-8.42",
+            "revenue_change_pct": "-18.90"
+          },
+          {
+            "platform": "web",
+            "before_orders": 1654,
+            "before_gross_inr": "3707669.00",
+            "after_orders": 1473,
+            "after_gross_inr": "3038179.00",
+            "orders_change_pct": "-10.94",
+            "revenue_change_pct": "-18.06"
+          }
+        ],
+        "truncated": false,
+        "error": null
+      },
+      {
+        "id": "H1.2",
+        "purpose": "Show app releases around early May to confirm a new Android version was deployed that could have introduced the bug",
+        "sql": "SELECT release_date,\n       platform,\n       version,\n       notes\nFROM app_releases\nWHERE release_date BETWEEN '2026-04-25' AND '2026-05-10'\n  AND platform = 'android'\nORDER BY release_date ASC;\n",
+        "columns": [
+          "release_date",
+          "platform",
+          "version",
+          "notes"
+        ],
+        "rows": [],
+        "truncated": false,
+        "error": null
+      },
+      {
+        "id": "H2.1",
+        "purpose": "Check whether a company_sale event was scheduled for early May and compare its presence to the prior period",
+        "sql": "SELECT\n  CASE WHEN EXISTS (\n    SELECT 1 FROM calendar_events\n    WHERE event_type='company_sale'\n      AND start_date <= DATE '2026-05-02' AND end_date >= DATE '2026-05-02'\n  ) THEN 'Yes' ELSE 'No' END AS sale_event_in_after,\n  COUNT(*) FILTER (WHERE event_type='company_sale' AND start_date >= DATE '2026-04-04' AND end_date <= DATE '2026-05-01') AS before_sale_days,\n  COUNT(*) FILTER (WHERE event_type='company_sale' AND start_date >= DATE '2026-05-02' AND end_date <= DATE '2026-05-29') AS after_sale_days\nFROM calendar_events;",
+        "columns": [
+          "sale_event_in_after",
+          "before_sale_days",
+          "after_sale_days"
+        ],
+        "rows": [
+          {
+            "sale_event_in_after": "No",
+            "before_sale_days": 0,
+            "after_sale_days": 0
+          }
+        ],
+        "truncated": false,
+        "error": null
+      },
+      {
+        "id": "H2.2",
+        "purpose": "Check whether a company_sale event was scheduled for early May and compare its presence before and after the period",
+        "sql": "SELECT\n  CASE WHEN EXISTS (\n    SELECT 1 FROM calendar_events\n    WHERE event_type = 'company_sale'\n      AND start_date <= DATE '2026-05-05' AND end_date >= DATE '2026-05-05'\n  ) THEN 'Yes' ELSE 'No' END AS sale_event_early_may,\n  COUNT(*) FILTER (WHERE event_type = 'company_sale' AND start_date >= DATE '2026-04-04' AND end_date <= DATE '2026-05-01') AS before_sale_events,\n  COUNT(*) FILTER (WHERE event_type = 'company_sale' AND start_date >= DATE '2026-05-02' AND end_date <= DATE '2026-05-29') AS after_sale_events\nFROM calendar_events;",
+        "columns": [
+          "sale_event_early_may",
+          "before_sale_events",
+          "after_sale_events"
+        ],
+        "rows": [
+          {
+            "sale_event_early_may": "No",
+            "before_sale_events": 0,
+            "after_sale_events": 0
+          }
+        ],
+        "truncated": false,
+        "error": null
+      },
+      {
+        "id": "H3.1",
+        "purpose": "Identify Electronics products where competitor BazaarNow price dropped in the May period compared to the prior week, indicating a possible price‑war trigger",
+        "sql": "WITH week_before AS (\n    SELECT product_id, price AS competitor_price_before\n    FROM competitor_prices\n    WHERE competitor = 'BazaarNow'\n      AND week_start = DATE '2026-04-24'  -- week covering Apr 24‑30 (immediately before May period)\n),\nweek_after AS (\n    SELECT product_id, price AS competitor_price_after\n    FROM competitor_prices\n    WHERE competitor = 'BazaarNow'\n      AND week_start = DATE '2026-05-01'  -- week covering May 1‑7 (first week of after period)\n),\nprice_drop AS (\n    SELECT a.product_id,\n           b.competitor_price_before,\n           a.competitor_price_after,\n           ROUND(((b.competitor_price_before - a.competitor_price_after)::numeric / b.competitor_price_before) * 100,2) AS drop_pct\n    FROM week_after a\n    JOIN week_before b USING (product_id)\n    WHERE a.competitor_price_after < b.competitor_price_before\n),\nelectronics_drop AS (\n    SELECT pd.product_id,\n           pd.drop_pct,\n           p.category,\n           p.brand,\n           ph.price AS our_list_price_before,\n           ph_next.price AS our_list_price_after\n    FROM price_drop pd\n    JOIN products p ON p.product_id = pd.product_id\n    JOIN price_history ph ON ph.product_id = pd.product_id\n        AND ph.valid_from <= DATE '2026-04-30'  -- price before May\n    LEFT JOIN LATERAL (\n        SELECT price FROM price_history ph2\n        WHERE ph2.product_id = pd.product_id\n          AND ph2.valid_from > DATE '2026-04-30'\n        ORDER BY ph2.valid_from ASC LIMIT 1\n    ) ph_next ON true\n    WHERE p.category = 'Electronics'\n)\nSELECT product_id,\n       brand,\n       drop_pct AS competitor_price_drop_pct,\n       our_list_price_before,\n       our_list_price_after,\n       ROUND(((our_list_price_before - our_list_price_after)::numeric / our_list_price_before) * 100,2) AS our_price_change_pct\nFROM electronics_drop\nORDER BY drop_pct DESC\nLIMIT 12;",
+        "columns": [
+          "product_id",
+          "brand",
+          "competitor_price_drop_pct",
+          "our_list_price_before",
+          "our_list_price_after",
+          "our_price_change_pct"
+        ],
+        "rows": [],
+        "truncated": false,
+        "error": null
+      },
+      {
+        "id": "H3.2",
+        "purpose": "Compare net revenue (gross line_total) by category before and after the May period, highlighting Electronics decline versus stable or growing categories",
+        "sql": "WITH revenue AS (\n    SELECT\n        CASE WHEN o.order_ts >= DATE '2026-04-04' AND o.order_ts < DATE '2026-05-02' THEN 'before'\n             WHEN o.order_ts >= DATE '2026-05-02' AND o.order_ts < DATE '2026-05-30' THEN 'after'\n        END AS period,\n        p.category,\n        SUM(oi.line_total) AS revenue_inr,\n        COUNT(DISTINCT o.order_id) AS orders_cnt\n    FROM orders o\n    JOIN order_items oi ON oi.order_id = o.order_id\n    JOIN products p ON p.product_id = oi.product_id\n    WHERE o.status = 'completed'\n      AND ((o.order_ts >= DATE '2026-04-04' AND o.order_ts < DATE '2026-05-02')\n           OR (o.order_ts >= DATE '2026-05-02' AND o.order_ts < DATE '2026-05-30'))\n    GROUP BY period, p.category\n),\npivot AS (\n    SELECT\n        category,\n        MAX(CASE WHEN period = 'before' THEN revenue_inr END) AS before_revenue,\n        MAX(CASE WHEN period = 'after'  THEN revenue_inr END) AS after_revenue,\n        MAX(CASE WHEN period = 'before' THEN orders_cnt END) AS before_orders,\n        MAX(CASE WHEN period = 'after'  THEN orders_cnt END) AS after_orders\n    FROM revenue\n    GROUP BY category\n)\nSELECT\n    category,\n    ROUND(before_revenue,2) AS before_revenue_inr,\n    ROUND(after_revenue,2) AS after_revenue_inr,\n    ROUND(((after_revenue - before_revenue) / NULLIF(before_revenue,0)) * 100,2) AS change_pct,\n    before_orders,\n    after_orders,\n    ROUND(((after_orders - before_orders) / NULLIF(before_orders,0)) * 100,2) AS orders_change_pct\nFROM pivot\nORDER BY change_pct ASC\nLIMIT 12;",
+        "columns": [
+          "category",
+          "before_revenue_inr",
+          "after_revenue_inr",
+          "change_pct",
+          "before_orders",
+          "after_orders",
+          "orders_change_pct"
+        ],
+        "rows": [
+          {
+            "category": "Electronics",
+            "before_revenue_inr": "5676027.60",
+            "after_revenue_inr": "2863054.25",
+            "change_pct": "-49.56",
+            "before_orders": 2128,
+            "after_orders": 895,
+            "orders_change_pct": "0.00"
+          },
+          {
+            "category": "Fashion",
+            "before_revenue_inr": "2176275.75",
+            "after_revenue_inr": "2060239.60",
+            "change_pct": "-5.33",
+            "before_orders": 1617,
+            "after_orders": 1549,
+            "orders_change_pct": "0.00"
+          },
+          {
+            "category": "Grocery",
+            "before_revenue_inr": "704233.70",
+            "after_revenue_inr": "685851.70",
+            "change_pct": "-2.61",
+            "before_orders": 1032,
+            "after_orders": 998,
+            "orders_change_pct": "0.00"
+          },
+          {
+            "category": "Home & Kitchen",
+            "before_revenue_inr": "2546788.00",
+            "after_revenue_inr": "2534150.30",
+            "change_pct": "-0.50",
+            "before_orders": 1309,
+            "after_orders": 1314,
+            "orders_change_pct": "0.00"
+          },
+          {
+            "category": "Beauty",
+            "before_revenue_inr": "864106.95",
+            "after_revenue_inr": "948015.40",
+            "change_pct": "9.71",
+            "before_orders": 1105,
+            "after_orders": 1135,
+            "orders_change_pct": "0.00"
+          },
+          {
+            "category": "Sports",
+            "before_revenue_inr": "838211.55",
+            "after_revenue_inr": "961411.70",
+            "change_pct": "14.70",
+            "before_orders": 738,
+            "after_orders": 793,
+            "orders_change_pct": "0.00"
+          }
+        ],
+        "truncated": false,
+        "error": null
+      },
+      {
+        "id": "H4.1",
+        "purpose": "Check whether the Bengaluru warehouse (serving Karnataka and Tamil Nadu) had more zero‑stock days for its products in May vs April, indicating inventory shortages",
+        "sql": "SELECT w.name AS warehouse,\n       ROUND(100.0 * SUM(CASE WHEN day >= DATE '2026-04-04' AND day < DATE '2026-05-02' AND units_on_hand = 0 THEN 1 ELSE 0 END)::numeric /\n             COUNT(*)::numeric,2) AS before_stockout_pct,\n       ROUND(100.0 * SUM(CASE WHEN day >= DATE '2026-05-02' AND day < DATE '2026-05-30' AND units_on_hand = 0 THEN 1 ELSE 0 END)::numeric /\n             COUNT(*)::numeric,2) AS after_stockout_pct,\n       ROUND( ( (SUM(CASE WHEN day >= DATE '2026-05-02' AND day < DATE '2026-05-30' AND units_on_hand = 0 THEN 1 ELSE 0 END)::numeric /\n                COUNT(*) ) -\n                (SUM(CASE WHEN day >= DATE '2026-04-04' AND day < DATE '2026-05-02' AND units_on_hand = 0 THEN 1 ELSE 0 END)::numeric /\n                COUNT(*) ) ) * 100,2) AS change_pct\nFROM inventory_daily id\nJOIN warehouses w ON w.warehouse_id = id.warehouse_id\nWHERE w.region = 'South'  -- Bengaluru warehouse is in South region\nGROUP BY w.name\nORDER BY change_pct DESC\nLIMIT 12;",
+        "columns": [
+          "warehouse",
+          "before_stockout_pct",
+          "after_stockout_pct",
+          "change_pct"
+        ],
+        "rows": [
+          {
+            "warehouse": "Bengaluru",
+            "before_stockout_pct": "0.00",
+            "after_stockout_pct": "0.00",
+            "change_pct": "0.00"
+          }
+        ],
+        "truncated": false,
+        "error": null
+      },
+      {
+        "id": "H4.2",
+        "purpose": "Compare net revenue change between states served by the Bengaluru warehouse (Karnataka, Tamil Nadu) and a control state served by another warehouse (Maharashtra) to see if the drop is concentrated in the South",
+        "sql": "SELECT s.state,\n       ROUND(SUM(CASE WHEN o.order_ts >= DATE '2026-04-04' AND o.order_ts < DATE '2026-05-02' THEN oi.line_total ELSE 0 END)::numeric,2) AS before_revenue,\n       ROUND(SUM(CASE WHEN o.order_ts >= DATE '2026-05-02' AND o.order_ts < DATE '2026-05-30' THEN oi.line_total ELSE 0 END)::numeric,2) AS after_revenue,\n       ROUND(100.0 * (SUM(CASE WHEN o.order_ts >= DATE '2026-05-02' AND o.order_ts < DATE '2026-05-30' THEN oi.line_total ELSE 0 END) -\n                     SUM(CASE WHEN o.order_ts >= DATE '2026-04-04' AND o.order_ts < DATE '2026-05-02' THEN oi.line_total ELSE 0 END))\n               / NULLIF(SUM(CASE WHEN o.order_ts >= DATE '2026-04-04' AND o.order_ts < DATE '2026-05-02' THEN oi.line_total ELSE 0 END),0),2) AS change_pct,\n       COUNT(DISTINCT CASE WHEN o.order_ts >= DATE '2026-04-04' AND o.order_ts < DATE '2026-05-02' THEN o.order_id END) AS before_orders,\n       COUNT(DISTINCT CASE WHEN o.order_ts >= DATE '2026-05-02' AND o.order_ts < DATE '2026-05-30' THEN o.order_id END) AS after_orders\nFROM orders o\nJOIN order_items oi ON oi.order_id = o.order_id\nJOIN states s ON s.warehouse_id = o.warehouse_id\nWHERE o.status = 'completed'\n  AND s.state IN ('Karnataka','Tamil Nadu','Maharashtra')\nGROUP BY s.state\nORDER BY change_pct ASC\nLIMIT 12;",
+        "columns": [
+          "state",
+          "before_revenue",
+          "after_revenue",
+          "change_pct",
+          "before_orders",
+          "after_orders"
+        ],
+        "rows": [
+          {
+            "state": "Karnataka",
+            "before_revenue": "3388856.30",
+            "after_revenue": "2608871.80",
+            "change_pct": "-23.02",
+            "before_orders": 1353,
+            "after_orders": 1212
+          },
+          {
+            "state": "Tamil Nadu",
+            "before_revenue": "3388856.30",
+            "after_revenue": "2608871.80",
+            "change_pct": "-23.02",
+            "before_orders": 1353,
+            "after_orders": 1212
+          },
+          {
+            "state": "Maharashtra",
+            "before_revenue": "3484550.80",
+            "after_revenue": "2742897.80",
+            "change_pct": "-21.28",
+            "before_orders": 1617,
+            "after_orders": 1410
+          }
+        ],
+        "truncated": false,
+        "error": null
+      },
+      {
+        "id": "H5.1",
+        "purpose": "Compare distinct active customers and total revenue between the April period (2026-04-04 to 2026-05-01) and the May period (2026-05-02 to 2026-05-29) to see if a drop in customer count contributed to the net revenue decline",
+        "sql": "SELECT\n    COUNT(DISTINCT o.customer_id) FILTER (WHERE o.order_ts >= '2026-04-04' AND o.order_ts < '2026-05-02') AS before_active_customers,\n    COUNT(DISTINCT o.customer_id) FILTER (WHERE o.order_ts >= '2026-05-02' AND o.order_ts < '2026-05-30') AS after_active_customers,\n    ROUND(100.0 * (COUNT(DISTINCT o.customer_id) FILTER (WHERE o.order_ts >= '2026-05-02' AND o.order_ts < '2026-05-30') - COUNT(DISTINCT o.customer_id) FILTER (WHERE o.order_ts >= '2026-04-04' AND o.order_ts < '2026-05-02'))\n          / NULLIF(COUNT(DISTINCT o.customer_id) FILTER (WHERE o.order_ts >= '2026-04-04' AND o.order_ts < '2026-05-02'),0),2) AS change_pct_customers,\n    ROUND(SUM(oi.line_total) FILTER (WHERE o.order_ts >= '2026-04-04' AND o.order_ts < '2026-05-02' AND o.status = 'completed'),2) AS before_revenue_inr,\n    ROUND(SUM(oi.line_total) FILTER (WHERE o.order_ts >= '2026-05-02' AND o.order_ts < '2026-05-30' AND o.status = 'completed'),2) AS after_revenue_inr,\n    ROUND(100.0 * (SUM(oi.line_total) FILTER (WHERE o.order_ts >= '2026-05-02' AND o.order_ts < '2026-05-30' AND o.status = 'completed')\n          - SUM(oi.line_total) FILTER (WHERE o.order_ts >= '2026-04-04' AND o.order_ts < '2026-05-02' AND o.status = 'completed'))\n          / NULLIF(SUM(oi.line_total) FILTER (WHERE o.order_ts >= '2026-04-04' AND o.order_ts < '2026-05-02' AND o.status = 'completed'),0),2) AS change_pct_revenue\nFROM orders o\nJOIN order_items oi ON oi.order_id = o.order_id\nWHERE (o.order_ts >= '2026-04-04' AND o.order_ts < '2026-05-02')\n   OR (o.order_ts >= '2026-05-02' AND o.order_ts < '2026-05-30');",
+        "columns": [
+          "before_active_customers",
+          "after_active_customers",
+          "change_pct_customers",
+          "before_revenue_inr",
+          "after_revenue_inr",
+          "change_pct_revenue"
+        ],
+        "rows": [
+          {
+            "before_active_customers": 3526,
+            "after_active_customers": 3247,
+            "change_pct_customers": "-7.91",
+            "before_revenue_inr": "12805643.55",
+            "after_revenue_inr": "10052722.95",
+            "change_pct_revenue": "-21.50"
+          }
+        ],
+        "truncated": false,
+        "error": null
+      },
+      {
+        "id": "H6.1",
+        "purpose": "Compare overall average refund per completed order between April 4‑May 1 (before) and May 2‑May 29 (after) to see if the refund‑per‑order ratio increased",
+        "sql": "WITH before AS (\n    SELECT COUNT(DISTINCT o.order_id) AS completed_orders,\n           COALESCE(SUM(r.amount),0) AS total_refund\n    FROM orders o\n    LEFT JOIN refunds r ON o.order_id = r.order_id\n    WHERE o.status = 'completed'\n      AND o.order_ts >= '2026-04-04' AND o.order_ts < '2026-05-02'\n),\nafter AS (\n    SELECT COUNT(DISTINCT o.order_id) AS completed_orders,\n           COALESCE(SUM(r.amount),0) AS total_refund\n    FROM orders o\n    LEFT JOIN refunds r ON o.order_id = r.order_id\n    WHERE o.status = 'completed'\n      AND o.order_ts >= '2026-05-02' AND o.order_ts < '2026-05-30'\n)\nSELECT ROUND(before.total_refund / NULLIF(before.completed_orders,0),2) AS before_avg_refund_per_order,\n       ROUND(after.total_refund / NULLIF(after.completed_orders,0),2) AS after_avg_refund_per_order,\n       ROUND( ( (after.total_refund / NULLIF(after.completed_orders,0)) - (before.total_refund / NULLIF(before.completed_orders,0)) )\n              / NULLIF(before.total_refund / NULLIF(before.completed_orders,0),0) * 100, 2) AS change_pct\nFROM before, after;",
+        "columns": [
+          "before_avg_refund_per_order",
+          "after_avg_refund_per_order",
+          "change_pct"
+        ],
+        "rows": [
+          {
+            "before_avg_refund_per_order": "63.32",
+            "after_avg_refund_per_order": "60.62",
+            "change_pct": "-4.25"
+          }
+        ],
+        "truncated": false,
+        "error": null
+      },
+      {
+        "id": "H6.2",
+        "purpose": "Break down the same metric by platform (android, ios, web) to identify if a specific channel drove the change",
+        "sql": "WITH combined AS (\n    SELECT CASE WHEN o.order_ts >= '2026-04-04' AND o.order_ts < '2026-05-02' THEN 'before' ELSE 'after' END AS period,\n           o.platform,\n           o.order_id,\n           r.amount\n    FROM orders o\n    LEFT JOIN refunds r ON o.order_id = r.order_id\n    WHERE o.status = 'completed'\n      AND o.order_ts >= '2026-04-04' AND o.order_ts < '2026-05-30'\n)\nSELECT platform,\n       ROUND(SUM(CASE WHEN period='before' THEN amount ELSE 0 END) / NULLIF(COUNT(DISTINCT CASE WHEN period='before' THEN order_id END),0),2) AS before_avg_refund_per_order,\n       ROUND(SUM(CASE WHEN period='after' THEN amount ELSE 0 END) / NULLIF(COUNT(DISTINCT CASE WHEN period='after' THEN order_id END),0),2) AS after_avg_refund_per_order,\n       ROUND( ( (SUM(CASE WHEN period='after' THEN amount ELSE 0 END) / NULLIF(COUNT(DISTINCT CASE WHEN period='after' THEN order_id END),0))\n              - (SUM(CASE WHEN period='before' THEN amount ELSE 0 END) / NULLIF(COUNT(DISTINCT CASE WHEN period='before' THEN order_id END),0)) )\n              / NULLIF(SUM(CASE WHEN period='before' THEN amount ELSE 0 END) / NULLIF(COUNT(DISTINCT CASE WHEN period='before' THEN order_id END),0),0) * 100, 2) AS change_pct\nFROM combined\nGROUP BY platform\nORDER BY change_pct DESC\nLIMIT 12;",
+        "columns": [
+          "platform",
+          "before_avg_refund_per_order",
+          "after_avg_refund_per_order",
+          "change_pct"
+        ],
+        "rows": [
+          {
+            "platform": "web",
+            "before_avg_refund_per_order": "73.39",
+            "after_avg_refund_per_order": "77.78",
+            "change_pct": "5.98"
+          },
+          {
+            "platform": "android",
+            "before_avg_refund_per_order": "51.66",
+            "after_avg_refund_per_order": "50.48",
+            "change_pct": "-2.28"
+          },
+          {
+            "platform": "ios",
+            "before_avg_refund_per_order": "75.65",
+            "after_avg_refund_per_order": "60.28",
+            "change_pct": "-20.31"
+          }
+        ],
+        "truncated": false,
+        "error": null
+      }
+    ],
+    "rounds": 2,
+    "llm_calls": 12,
+    "tokens": 30849
+  },
+  "case_03": {
+    "correct": true,
+    "solved": true,
+    "cause": "A sharp 85% drop in paid_search marketing spend (from 2,516,600.45 INR to 377,486.07 INR) cut paid_search clicks by 86.62% and reduced paid_search revenue by 86.4%, driving the overall revenue decline after 2026‑04‑25.",
+    "confidence": "high",
+    "claims": [
+      {
+        "text": "Paid_search spend fell 85% (2,516,600.45 INR → 377,486.07 INR) and clicks fell 86.62% (42,338 → 5,665)",
+        "evidence": [
+          "H1.1"
+        ],
+        "unverified_numbers": []
+      },
+      {
+        "text": "Paid_search gross revenue dropped 86.4% (3,269,723 INR → 445,019 INR), accounting for most of the total gross loss",
+        "evidence": [
+          "F3"
+        ],
+        "unverified_numbers": []
+      }
+    ],
+    "ruled_out": [
+      {
+        "text": "No Android app version release was found, so a bug cannot explain the drop",
+        "evidence": [
+          "H2.1",
+          "H2.2"
+        ],
+        "unverified_numbers": []
+      },
+      {
+        "text": "Electronics revenue fell 23.5% while Home & Kitchen fell 13.2%, but this difference does not fully account for the overall decline",
+        "evidence": [
+          "H3.2"
+        ],
+        "unverified_numbers": []
+      },
+      {
+        "text": "No holiday or sale event was recorded for Gujarat/Tamil Nadu, and state‑level declines mirror the overall trend",
+        "evidence": [
+          "H4.1",
+          "H4.2"
+        ],
+        "unverified_numbers": []
+      }
+    ],
+    "next_step": "Re‑evaluate paid_search budget and reactivate or reallocate spend to recapture the lost traffic and revenue.",
+    "case_id": "case_03",
+    "question": "Sales have been weak since late April. What is the main reason?",
+    "unverified_in_cause": [],
+    "dropped_claims": 0,
+    "hypotheses": [
+      {
+        "claim": "A major drop in paid_search spend caused the revenue decline, especially since paid_search revenue fell 86.4% while other channels were stable.",
+        "test": "Compare marketing_daily spend and clicks for paid_search before (2026-03-28 to 2026-04-24) vs after (2026-04-25 to 2026-05-22). Verify that spend dropped sharply and that orders from traffic_source='paid_search' fell proportionally, while organic, direct, email, display remained similar.",
+        "tables": [
+          "marketing_daily",
+          "orders",
+          "web_funnel_daily"
+        ],
+        "id": "H1"
+      },
+      {
+        "claim": "A new app version released on 2026-04-20 introduced a bug on Android that reduced conversion, leading to a 21% drop in Android revenue.",
+        "test": "Check app_releases for a version change around late April. Then compare web_funnel_daily metrics (sessions, add_to_cart, checkout_started, orders_placed) for platform=android before vs after, and contrast with iOS and web platforms which should show no similar dip.",
+        "tables": [
+          "app_releases",
+          "web_funnel_daily",
+          "orders"
+        ],
+        "id": "H2"
+      },
+      {
+        "claim": "A competitor (BazaarNow) cut prices on key Electronics products starting the week of 2026-04-25, pulling price‑sensitive customers away.",
+        "test": "Join competitor_prices (week_start) with price_history for Electronics products. Verify that competitor prices fell while our list prices stayed constant, and that Electronics revenue dropped more (-23.5%) than other categories. Compare with a category like Home & Kitchen where competitor pricing didn’t change as a control.",
+        "tables": [
+          "competitor_prices",
+          "price_history",
+          "order_items",
+          "products"
+        ],
+        "id": "H3"
+      },
+      {
+        "claim": "A regional holiday/sale event in Gujarat and Tamil Nadu (e.g., a state‑wide festival) was cancelled in the after period, removing a large sales boost that existed before.",
+        "test": "Inspect calendar_events for holidays or company_sale covering Gujarat and Tamil Nadu that ended before 2026-04-25. Then compare state‑level revenue for Gujarat and Tamil Nadu before vs after, and contrast with Karnataka (which saw only -8.8% change) as a control where no event change occurred.",
+        "tables": [
+          "calendar_events",
+          "orders",
+          "states"
+        ],
+        "id": "H4"
+      }
+    ],
+    "verdicts": [
+      {
+        "id": "H1",
+        "verdict": "supported",
+        "reason": "Paid_search spend fell 85% (2.52M→0.38M) exactly when revenue dropped; paid_search revenue fell 86.4% (3.27M→0.45M), accounting for ~2.82M of the 3.24M total gross loss (~87%). Timing matches and magnitude is sufficient to explain most of the decline."
+      },
+      {
+        "id": "H2",
+        "verdict": "rejected",
+        "reason": "No Android version release is recorded; only an iOS release on 2026-04-26 is shown and the query for Android releases returned no rows, so the claimed bug cannot be confirmed."
+      },
+      {
+        "id": "H3",
+        "verdict": "rejected",
+        "reason": "Electronics revenue dropped 23.5% vs Home & Kitchen 13.2%, but the loss (≈1.44M) explains only ~44% of total loss. Price‑gap data is volatile and does not show a consistent competitor advantage. Not enough to account for the overall decline."
+      },
+      {
+        "id": "H4",
+        "verdict": "rejected",
+        "reason": "No holiday or sale event records for Gujarat/Tamil Nadu were found, and state‑level revenue declines mirror the overall trend, indicating no specific regional event caused the drop."
+      }
+    ],
+    "evidence": [
+      {
+        "id": "F1",
+        "purpose": "Totals before and after",
+        "sql": "WITH period_orders AS (\n  SELECT o.*, c.state, c.segment, CASE WHEN order_ts::date <= '2026-04-24' THEN 'before' ELSE 'after' END AS period\n  FROM orders o JOIN customers c USING (customer_id)\n  WHERE order_ts >= '2026-03-28' AND order_ts < '2026-05-22'::date + 1\n), facts AS (\n  SELECT period, 'gross_revenue' AS metric, sum(line_total) AS v FROM period_orders JOIN order_items USING (order_id) WHERE status = 'completed' GROUP BY 1\n  UNION ALL SELECT CASE WHEN refund_date <= '2026-04-24' THEN 'before' ELSE 'after' END, 'refunds', sum(amount)\n    FROM refunds JOIN orders o USING (order_id) JOIN customers c USING (customer_id)\n    WHERE refund_date BETWEEN '2026-03-28' AND '2026-05-22' GROUP BY 1\n  UNION ALL SELECT period, status || '_orders', count(*) FROM period_orders GROUP BY 1, 2\n), sides AS (\n  SELECT metric, sum(v) FILTER (WHERE period = 'before') AS before, sum(v) FILTER (WHERE period = 'after') AS after FROM facts GROUP BY 1\n)\nSELECT metric, round(before) AS before, round(after) AS after, round(100 * (after - before) / before, 1) AS change_pct FROM (\n  SELECT 'net_revenue' AS metric, sum(CASE metric WHEN 'gross_revenue' THEN before WHEN 'refunds' THEN -before END) AS before,\n         sum(CASE metric WHEN 'gross_revenue' THEN after WHEN 'refunds' THEN -after END) AS after FROM sides\n  UNION ALL SELECT * FROM sides\n) t ORDER BY metric",
+        "columns": [
+          "metric",
+          "before",
+          "after",
+          "change_pct"
+        ],
+        "rows": [
+          {
+            "metric": "cancelled_orders",
+            "before": "154",
+            "after": "151",
+            "change_pct": "-1.9"
+          },
+          {
+            "metric": "completed_orders",
+            "before": "5817",
+            "after": "4645",
+            "change_pct": "-20.1"
+          },
+          {
+            "metric": "gross_revenue",
+            "before": "14412097",
+            "after": "11170512",
+            "change_pct": "-22.5"
+          },
+          {
+            "metric": "net_revenue",
+            "before": "14010926",
+            "after": "10822290",
+            "change_pct": "-22.8"
+          },
+          {
+            "metric": "payment_failed_orders",
+            "before": "178",
+            "after": "156",
+            "change_pct": "-12.4"
+          },
+          {
+            "metric": "refunds",
+            "before": "401171",
+            "after": "348222",
+            "change_pct": "-13.2"
+          }
+        ],
+        "truncated": false,
+        "error": null
+      },
+      {
+        "id": "F2",
+        "purpose": "Weekly trend",
+        "sql": "SELECT (('2026-03-28'::date - 42) + 7 * ((order_ts::date - ('2026-03-28'::date - 42)) / 7)) AS week_start,\n       round(sum(line_total)) AS gross_revenue, count(DISTINCT order_id) AS completed_orders\nFROM orders o JOIN order_items i USING (order_id) JOIN customers c USING (customer_id)\nWHERE status = 'completed' AND order_ts >= '2026-03-28'::date - 42 AND order_ts < '2026-05-22'::date + 1\nGROUP BY 1 ORDER BY 1",
+        "columns": [
+          "week_start",
+          "gross_revenue",
+          "completed_orders"
+        ],
+        "rows": [
+          {
+            "week_start": "2026-02-14",
+            "gross_revenue": "3686079",
+            "completed_orders": 1430
+          },
+          {
+            "week_start": "2026-02-21",
+            "gross_revenue": "3347041",
+            "completed_orders": 1449
+          },
+          {
+            "week_start": "2026-02-28",
+            "gross_revenue": "3327418",
+            "completed_orders": 1405
+          },
+          {
+            "week_start": "2026-03-07",
+            "gross_revenue": "3183201",
+            "completed_orders": 1364
+          },
+          {
+            "week_start": "2026-03-14",
+            "gross_revenue": "3393450",
+            "completed_orders": 1408
+          },
+          {
+            "week_start": "2026-03-21",
+            "gross_revenue": "3457121",
+            "completed_orders": 1403
+          },
+          {
+            "week_start": "2026-03-28",
+            "gross_revenue": "3511084",
+            "completed_orders": 1457
+          },
+          {
+            "week_start": "2026-04-04",
+            "gross_revenue": "3603045",
+            "completed_orders": 1457
+          },
+          {
+            "week_start": "2026-04-11",
+            "gross_revenue": "3694769",
+            "completed_orders": 1468
+          },
+          {
+            "week_start": "2026-04-18",
+            "gross_revenue": "3603198",
+            "completed_orders": 1435
+          },
+          {
+            "week_start": "2026-04-25",
+            "gross_revenue": "2704356",
+            "completed_orders": 1121
+          },
+          {
+            "week_start": "2026-05-02",
+            "gross_revenue": "2828418",
+            "completed_orders": 1180
+          },
+          {
+            "week_start": "2026-05-09",
+            "gross_revenue": "2772407",
+            "completed_orders": 1169
+          },
+          {
+            "week_start": "2026-05-16",
+            "gross_revenue": "2865331",
+            "completed_orders": 1175
+          }
+        ],
+        "truncated": false,
+        "error": null
+      },
+      {
+        "id": "F3",
+        "purpose": "Gross revenue split by group",
+        "sql": "WITH period_orders AS (\n  SELECT o.*, c.state, c.segment, CASE WHEN order_ts::date <= '2026-04-24' THEN 'before' ELSE 'after' END AS period\n  FROM orders o JOIN customers c USING (customer_id)\n  WHERE order_ts >= '2026-03-28' AND order_ts < '2026-05-22'::date + 1\n), sales AS (\n  SELECT o.*, p.category, i.line_total, w.name AS warehouse\n  FROM period_orders o JOIN order_items i USING (order_id) JOIN products p USING (product_id) JOIN warehouses w USING (warehouse_id)\n  WHERE status = 'completed'\n)\nSELECT d.split_by, d.value, round(coalesce(sum(line_total) FILTER (WHERE period = 'before'), 0)) AS before,\n       round(coalesce(sum(line_total) FILTER (WHERE period = 'after'), 0)) AS after,\n       round(100 * (coalesce(sum(line_total) FILTER (WHERE period = 'after'), 0) / nullif(sum(line_total) FILTER (WHERE period = 'before'), 0) - 1), 1) AS change_pct\nFROM sales, LATERAL (VALUES ('state', state), ('category', category), ('platform', platform), ('traffic_source', traffic_source),\n                            ('payment_method', payment_method), ('segment', segment), ('warehouse', warehouse)) AS d(split_by, value)\nGROUP BY 1, 2 ORDER BY 1, 3 DESC",
+        "columns": [
+          "split_by",
+          "value",
+          "before",
+          "after",
+          "change_pct"
+        ],
+        "rows": [
+          {
+            "split_by": "category",
+            "value": "Electronics",
+            "before": "6137042",
+            "after": "4694784",
+            "change_pct": "-23.5"
+          },
+          {
+            "split_by": "category",
+            "value": "Fashion",
+            "before": "3370228",
+            "after": "2422135",
+            "change_pct": "-28.1"
+          },
+          {
+            "split_by": "category",
+            "value": "Home & Kitchen",
+            "before": "2248576",
+            "after": "1951197",
+            "change_pct": "-13.2"
+          },
+          {
+            "split_by": "category",
+            "value": "Sports",
+            "before": "1211503",
+            "after": "943434",
+            "change_pct": "-22.1"
+          },
+          {
+            "split_by": "category",
+            "value": "Beauty",
+            "before": "817451",
+            "after": "664842",
+            "change_pct": "-18.7"
+          },
+          {
+            "split_by": "category",
+            "value": "Grocery",
+            "before": "627297",
+            "after": "494120",
+            "change_pct": "-21.2"
+          },
+          {
+            "split_by": "payment_method",
+            "value": "upi",
+            "before": "6279964",
+            "after": "4928119",
+            "change_pct": "-21.5"
+          },
+          {
+            "split_by": "payment_method",
+            "value": "card",
+            "before": "4407407",
+            "after": "3442680",
+            "change_pct": "-21.9"
+          },
+          {
+            "split_by": "payment_method",
+            "value": "netbanking",
+            "before": "1965927",
+            "after": "1414214",
+            "change_pct": "-28.1"
+          },
+          {
+            "split_by": "payment_method",
+            "value": "cod",
+            "before": "1758799",
+            "after": "1385500",
+            "change_pct": "-21.2"
+          },
+          {
+            "split_by": "platform",
+            "value": "android",
+            "before": "6992113",
+            "after": "5499317",
+            "change_pct": "-21.3"
+          },
+          {
+            "split_by": "platform",
+            "value": "web",
+            "before": "4364814",
+            "after": "3245691",
+            "change_pct": "-25.6"
+          },
+          {
+            "split_by": "platform",
+            "value": "ios",
+            "before": "3055170",
+            "after": "2425504",
+            "change_pct": "-20.6"
+          },
+          {
+            "split_by": "segment",
+            "value": "consumer",
+            "before": "11666499",
+            "after": "9111313",
+            "change_pct": "-21.9"
+          },
+          {
+            "split_by": "segment",
+            "value": "business",
+            "before": "2745598",
+            "after": "2059200",
+            "change_pct": "-25.0"
+          },
+          {
+            "split_by": "state",
+            "value": "Maharashtra",
+            "before": "3223697",
+            "after": "2534935",
+            "change_pct": "-21.4"
+          },
+          {
+            "split_by": "state",
+            "value": "Uttar Pradesh",
+            "before": "1960557",
+            "after": "1442382",
+            "change_pct": "-26.4"
+          },
+          {
+            "split_by": "state",
+            "value": "West Bengal",
+            "before": "1596402",
+            "after": "1289236",
+            "change_pct": "-19.2"
+          },
+          {
+            "split_by": "state",
+            "value": "Odisha",
+            "before": "1590424",
+            "after": "1292300",
+            "change_pct": "-18.7"
+          },
+          {
+            "split_by": "state",
+            "value": "Delhi",
+            "before": "1321184",
+            "after": "1041963",
+            "change_pct": "-21.1"
+          },
+          {
+            "split_by": "state",
+            "value": "Gujarat",
+            "before": "1182821",
+            "after": "806976",
+            "change_pct": "-31.8"
+          },
+          {
+            "split_by": "state",
+            "value": "Karnataka",
+            "before": "1178936",
+            "after": "1074815",
+            "change_pct": "-8.8"
+          },
+          {
+            "split_by": "state",
+            "value": "Tamil Nadu",
+            "before": "973797",
+            "after": "669679",
+            "change_pct": "-31.2"
+          },
+          {
+            "split_by": "state",
+            "value": "Rajasthan",
+            "before": "730228",
+            "after": "571011",
+            "change_pct": "-21.8"
+          },
+          {
+            "split_by": "state",
+            "value": "Telangana",
+            "before": "654051",
+            "after": "447215",
+            "change_pct": "-31.6"
+          },
+          {
+            "split_by": "traffic_source",
+            "value": "organic",
+            "before": "4845045",
+            "after": "4526820",
+            "change_pct": "-6.6"
+          },
+          {
+            "split_by": "traffic_source",
+            "value": "paid_search",
+            "before": "3269723",
+            "after": "445019",
+            "change_pct": "-86.4"
+          },
+          {
+            "split_by": "traffic_source",
+            "value": "direct",
+            "before": "3067828",
+            "after": "2966642",
+            "change_pct": "-3.3"
+          },
+          {
+            "split_by": "traffic_source",
+            "value": "social",
+            "before": "1863503",
+            "after": "1697760",
+            "change_pct": "-8.9"
+          },
+          {
+            "split_by": "traffic_source",
+            "value": "email",
+            "before": "1105732",
+            "after": "1264464",
+            "change_pct": "14.4"
+          },
+          {
+            "split_by": "traffic_source",
+            "value": "display",
+            "before": "260268",
+            "after": "269807",
+            "change_pct": "3.7"
+          },
+          {
+            "split_by": "warehouse",
+            "value": "Mumbai",
+            "before": "4406518",
+            "after": "3341911",
+            "change_pct": "-24.2"
+          },
+          {
+            "split_by": "warehouse",
+            "value": "Gurugram",
+            "before": "4011968",
+            "after": "3055356",
+            "change_pct": "-23.8"
+          },
+          {
+            "split_by": "warehouse",
+            "value": "Bhubaneswar",
+            "before": "3186827",
+            "after": "2581536",
+            "change_pct": "-19.0"
+          },
+          {
+            "split_by": "warehouse",
+            "value": "Bengaluru",
+            "before": "2806784",
+            "after": "2191710",
+            "change_pct": "-21.9"
+          }
+        ],
+        "truncated": false,
+        "error": null
+      },
+      {
+        "id": "H1.1",
+        "purpose": "Compare paid_search marketing spend, clicks and cost per click before and after the drop period",
+        "sql": "SELECT\n    SUM(CASE WHEN day >= DATE '2026-03-28' AND day <= DATE '2026-04-24' THEN spend_inr ELSE 0 END) AS before_spend_inr,\n    SUM(CASE WHEN day >= DATE '2026-04-25' AND day <= DATE '2026-05-22' THEN spend_inr ELSE 0 END) AS after_spend_inr,\n    SUM(CASE WHEN day >= DATE '2026-03-28' AND day <= DATE '2026-04-24' THEN clicks ELSE 0 END) AS before_clicks,\n    SUM(CASE WHEN day >= DATE '2026-04-25' AND day <= DATE '2026-05-22' THEN clicks ELSE 0 END) AS after_clicks,\n    ROUND(CASE WHEN SUM(CASE WHEN day >= DATE '2026-03-28' AND day <= DATE '2026-04-24' THEN clicks ELSE 0 END) = 0 THEN NULL\n        ELSE SUM(CASE WHEN day >= DATE '2026-03-28' AND day <= DATE '2026-04-24' THEN spend_inr ELSE 0 END)::numeric /\n             SUM(CASE WHEN day >= DATE '2026-03-28' AND day <= DATE '2026-04-24' THEN clicks ELSE 0 END) END,2) AS before_cpc_inr,\n    ROUND(CASE WHEN SUM(CASE WHEN day >= DATE '2026-04-25' AND day <= DATE '2026-05-22' THEN clicks ELSE 0 END) = 0 THEN NULL\n        ELSE SUM(CASE WHEN day >= DATE '2026-04-25' AND day <= DATE '2026-05-22' THEN spend_inr ELSE 0 END)::numeric /\n             SUM(CASE WHEN day >= DATE '2026-04-25' AND day <= DATE '2026-05-22' THEN clicks ELSE 0 END) END,2) AS after_cpc_inr,\n    ROUND( ( (SUM(CASE WHEN day >= DATE '2026-04-25' AND day <= DATE '2026-05-22' THEN spend_inr ELSE 0 END) -\n               SUM(CASE WHEN day >= DATE '2026-03-28' AND day <= DATE '2026-04-24' THEN spend_inr ELSE 0 END))::numeric /\n               NULLIF(SUM(CASE WHEN day >= DATE '2026-03-28' AND day <= DATE '2026-04-24' THEN spend_inr ELSE 0 END),0) ) * 100,2) AS spend_change_pct,\n    ROUND( ( (SUM(CASE WHEN day >= DATE '2026-04-25' AND day <= DATE '2026-05-22' THEN clicks ELSE 0 END) -\n               SUM(CASE WHEN day >= DATE '2026-03-28' AND day <= DATE '2026-04-24' THEN clicks ELSE 0 END))::numeric /\n               NULLIF(SUM(CASE WHEN day >= DATE '2026-03-28' AND day <= DATE '2026-04-24' THEN clicks ELSE 0 END),0) ) * 100,2) AS clicks_change_pct\nFROM marketing_daily\nWHERE channel = 'paid_search' AND day BETWEEN DATE '2026-03-28' AND DATE '2026-05-22';",
+        "columns": [
+          "before_spend_inr",
+          "after_spend_inr",
+          "before_clicks",
+          "after_clicks",
+          "before_cpc_inr",
+          "after_cpc_inr",
+          "spend_change_pct",
+          "clicks_change_pct"
+        ],
+        "rows": [
+          {
+            "before_spend_inr": "2516600.45",
+            "after_spend_inr": "377486.07",
+            "before_clicks": 42338,
+            "after_clicks": 5665,
+            "before_cpc_inr": "59.44",
+            "after_cpc_inr": "66.63",
+            "spend_change_pct": "-85.00",
+            "clicks_change_pct": "-86.62"
+          }
+        ],
+        "truncated": false,
+        "error": null
+      },
+      {
+        "id": "H1.2",
+        "purpose": "Compare paid_search marketing spend, clicks and cost per click before vs after the drop period",
+        "sql": "SELECT\n    channel,\n    ROUND(SUM(CASE WHEN day >= DATE '2026-03-28' AND day <= DATE '2026-04-24' THEN spend_inr END)::numeric,2) AS before_spend_inr,\n    ROUND(SUM(CASE WHEN day >= DATE '2026-04-25' AND day <= DATE '2026-05-22' THEN spend_inr END)::numeric,2) AS after_spend_inr,\n    ROUND(SUM(CASE WHEN day >= DATE '2026-03-28' AND day <= DATE '2026-04-24' THEN clicks END)::numeric,2) AS before_clicks,\n    ROUND(SUM(CASE WHEN day >= DATE '2026-04-25' AND day <= DATE '2026-05-22' THEN clicks END)::numeric,2) AS after_clicks,\n    CASE WHEN SUM(CASE WHEN day >= DATE '2026-03-28' AND day <= DATE '2026-04-24' THEN clicks END) = 0 THEN NULL\n         ELSE ROUND((SUM(CASE WHEN day >= DATE '2026-04-25' AND day <= DATE '2026-05-22' THEN spend_inr END)::numeric /\n                     NULLIF(SUM(CASE WHEN day >= DATE '2026-04-25' AND day <= DATE '2026-05-22' THEN clicks END),0)),2)\n    END AS after_cpc_inr,\n    CASE WHEN SUM(CASE WHEN day >= DATE '2026-03-28' AND day <= DATE '2026-04-24' THEN clicks END) = 0 THEN NULL\n         ELSE ROUND((SUM(CASE WHEN day >= DATE '2026-04-25' AND day <= DATE '2026-05-22' THEN spend_inr END)::numeric /\n                     NULLIF(SUM(CASE WHEN day >= DATE '2026-03-28' AND day <= DATE '2026-04-24' THEN clicks END),0)),2)\n    END AS before_cpc_inr,\n    ROUND( ( (SUM(CASE WHEN day >= DATE '2026-04-25' AND day <= DATE '2026-05-22' THEN spend_inr END) -\n               SUM(CASE WHEN day >= DATE '2026-03-28' AND day <= DATE '2026-04-24' THEN spend_inr END)) ::numeric /\n               NULLIF(SUM(CASE WHEN day >= DATE '2026-03-28' AND day <= DATE '2026-04-24' THEN spend_inr END),0) ) * 100,2) AS spend_change_pct,\n    ROUND( ( (SUM(CASE WHEN day >= DATE '2026-04-25' AND day <= DATE '2026-05-22' THEN clicks END) -\n               SUM(CASE WHEN day >= DATE '2026-03-28' AND day <= DATE '2026-04-24' THEN clicks END)) ::numeric /\n               NULLIF(SUM(CASE WHEN day >= DATE '2026-03-28' AND day <= DATE '2026-04-24' THEN clicks END),0) ) * 100,2) AS clicks_change_pct\nFROM marketing_daily\nWHERE channel = 'paid_search'\nGROUP BY channel;",
+        "columns": [
+          "channel",
+          "before_spend_inr",
+          "after_spend_inr",
+          "before_clicks",
+          "after_clicks",
+          "after_cpc_inr",
+          "before_cpc_inr",
+          "spend_change_pct",
+          "clicks_change_pct"
+        ],
+        "rows": [
+          {
+            "channel": "paid_search",
+            "before_spend_inr": "2516600.45",
+            "after_spend_inr": "377486.07",
+            "before_clicks": "42338.00",
+            "after_clicks": "5665.00",
+            "after_cpc_inr": "66.63",
+            "before_cpc_inr": "8.92",
+            "spend_change_pct": "-85.00",
+            "clicks_change_pct": "-86.62"
+          }
+        ],
+        "truncated": false,
+        "error": null
+      },
+      {
+        "id": "H2.1",
+        "purpose": "Identify app version releases around the suspected date to confirm a new Android version was deployed",
+        "sql": "SELECT release_date, platform, version, notes\nFROM app_releases\nWHERE release_date BETWEEN '2026-04-15' AND '2026-04-30'\nORDER BY release_date ASC LIMIT 12",
+        "columns": [
+          "release_date",
+          "platform",
+          "version",
+          "notes"
+        ],
+        "rows": [
+          {
+            "release_date": "2026-04-26",
+            "platform": "ios",
+            "version": "6.2.0",
+            "notes": "New home screen and performance improvements"
+          }
+        ],
+        "truncated": false,
+        "error": null
+      },
+      {
+        "id": "H2.2",
+        "purpose": "Verify if a new app version was released around late April that could affect Android users",
+        "sql": "SELECT release_date, platform, version, notes\nFROM app_releases\nWHERE release_date BETWEEN '2026-04-15' AND '2026-04-30'\n  AND platform = 'android'\nORDER BY release_date ASC\nLIMIT 12",
+        "columns": [
+          "release_date",
+          "platform",
+          "version",
+          "notes"
+        ],
+        "rows": [],
+        "truncated": false,
+        "error": null
+      },
+      {
+        "id": "H3.1",
+        "purpose": "Check if competitor BazaarNow reduced prices for Electronics while our list prices stayed flat, and compare the price gap before and after the week of 2026-04-25",
+        "sql": "WITH elec_products AS (\n    SELECT p.product_id, p.category, ph.price AS our_price, cp.price AS comp_price, cp.week_start\n    FROM products p\n    JOIN price_history ph ON p.product_id = ph.product_id\n    JOIN competitor_prices cp ON p.product_id = cp.product_id AND cp.competitor = 'BazaarNow'\n    WHERE p.category = 'Electronics'\n      AND ph.valid_from <= cp.week_start\n      AND (ph.valid_from = (SELECT MAX(valid_from) FROM price_history ph2 WHERE ph2.product_id = p.product_id AND ph2.valid_from <= cp.week_start))\n), price_gap AS (\n    SELECT week_start,\n           ROUND(AVG(comp_price - our_price)::numeric,2) AS avg_gap_before,\n           LAG(ROUND(AVG(comp_price - our_price)::numeric,2)) OVER (ORDER BY week_start) AS prev_gap\n    FROM elec_products\n    GROUP BY week_start\n    ORDER BY week_start\n)\nSELECT week_start,\n       avg_gap_before AS avg_price_gap_inr,\n       CASE WHEN prev_gap IS NOT NULL THEN ROUND(((avg_gap_before - prev_gap)/NULLIF(prev_gap,0))*100,2) ELSE NULL END AS gap_change_pct\nFROM price_gap\nWHERE week_start BETWEEN '2026-04-18' AND '2026-05-29'\nORDER BY week_start\nLIMIT 12;",
+        "columns": [
+          "week_start",
+          "avg_price_gap_inr",
+          "gap_change_pct"
+        ],
+        "rows": [
+          {
+            "week_start": "2026-04-23",
+            "avg_price_gap_inr": "30.20",
+            "gap_change_pct": "3.28"
+          },
+          {
+            "week_start": "2026-04-30",
+            "avg_price_gap_inr": "45.26",
+            "gap_change_pct": "49.87"
+          },
+          {
+            "week_start": "2026-05-07",
+            "avg_price_gap_inr": "13.15",
+            "gap_change_pct": "-70.95"
+          },
+          {
+            "week_start": "2026-05-14",
+            "avg_price_gap_inr": "3.74",
+            "gap_change_pct": "-71.56"
+          },
+          {
+            "week_start": "2026-05-21",
+            "avg_price_gap_inr": "41.72",
+            "gap_change_pct": "1015.51"
+          },
+          {
+            "week_start": "2026-05-28",
+            "avg_price_gap_inr": "41.37",
+            "gap_change_pct": "-0.84"
+          }
+        ],
+        "truncated": false,
+        "error": null
+      },
+      {
+        "id": "H3.2",
+        "purpose": "Compare revenue change for Electronics vs a control category (Home & Kitchen) to see if Electronics dropped disproportionately after 2026-04-25",
+        "sql": "WITH rev AS (\n    SELECT o.order_id, o.order_ts, p.category,\n           SUM(oi.line_total) AS revenue\n    FROM orders o\n    JOIN order_items oi ON o.order_id = oi.order_id\n    JOIN products p ON oi.product_id = p.product_id\n    WHERE o.status = 'completed'\n      AND o.order_ts >= '2026-03-28' AND o.order_ts < '2026-05-23' -- cover both periods\n    GROUP BY o.order_id, o.order_ts, p.category\n), period AS (\n    SELECT category,\n           SUM(CASE WHEN order_ts >= '2026-03-28' AND order_ts < '2026-04-25' THEN revenue ELSE 0 END) AS before_rev,\n           SUM(CASE WHEN order_ts >= '2026-04-25' AND order_ts < '2026-05-23' THEN revenue ELSE 0 END) AS after_rev\n    FROM rev\n    GROUP BY category\n)\nSELECT category,\n       ROUND(before_rev::numeric,2) AS before_revenue_inr,\n       ROUND(after_rev::numeric,2) AS after_revenue_inr,\n       ROUND(((after_rev - before_rev)/NULLIF(before_rev,0))*100,2) AS change_pct\nFROM period\nWHERE category IN ('Electronics','Home & Kitchen')\nORDER BY change_pct DESC\nLIMIT 12;",
+        "columns": [
+          "category",
+          "before_revenue_inr",
+          "after_revenue_inr",
+          "change_pct"
+        ],
+        "rows": [
+          {
+            "category": "Home & Kitchen",
+            "before_revenue_inr": "2248576.25",
+            "after_revenue_inr": "1951196.90",
+            "change_pct": "-13.23"
+          },
+          {
+            "category": "Electronics",
+            "before_revenue_inr": "6137042.25",
+            "after_revenue_inr": "4694784.15",
+            "change_pct": "-23.50"
+          }
+        ],
+        "truncated": false,
+        "error": null
+      },
+      {
+        "id": "H4.1",
+        "purpose": "Identify holidays or company sale events that affected Gujarat and Tamil Nadu before the after period and ended before 2026-04-25",
+        "sql": "SELECT start_date, end_date, name, event_type\nFROM calendar_events\nWHERE event_type IN ('holiday','company_sale')\n  AND ( (start_date <= '2026-04-24' AND end_date >= '2026-03-28')\n        OR (end_date BETWEEN '2026-03-28' AND '2026-04-24') )\n  AND (name ILIKE '%Gujarat%' OR name ILIKE '%Tamil Nadu%')\nORDER BY start_date;",
+        "columns": [
+          "start_date",
+          "end_date",
+          "name",
+          "event_type"
+        ],
+        "rows": [],
+        "truncated": false,
+        "error": null
+      },
+      {
+        "id": "H4.2",
+        "purpose": "Compare state‑level revenue before vs after the suspected period, using Karnataka as a control",
+        "sql": "WITH rev AS (\n  SELECT s.state,\n         SUM(oi.line_total) FILTER (WHERE o.order_ts >= '2026-03-28' AND o.order_ts < '2026-04-25') AS before_revenue,\n         SUM(oi.line_total) FILTER (WHERE o.order_ts >= '2026-04-25' AND o.order_ts < '2026-05-23') AS after_revenue,\n         COUNT(DISTINCT o.order_id) FILTER (WHERE o.order_ts >= '2026-03-28' AND o.order_ts < '2026-04-25') AS before_orders,\n         COUNT(DISTINCT o.order_id) FILTER (WHERE o.order_ts >= '2026-04-25' AND o.order_ts < '2026-05-23') AS after_orders\n  FROM orders o\n  JOIN order_items oi ON oi.order_id = o.order_id\n  JOIN states s ON s.warehouse_id = o.warehouse_id\n  WHERE o.status = 'completed'\n  GROUP BY s.state\n)\nSELECT state,\n       ROUND(before_revenue,2) AS before_revenue,\n       ROUND(after_revenue,2) AS after_revenue,\n       ROUND( (after_revenue - before_revenue) / NULLIF(before_revenue,0) * 100, 2) AS change_pct,\n       before_orders,\n       after_orders\nFROM rev\nWHERE state IN ('Gujarat','Tamil Nadu','Karnataka')\nORDER BY change_pct ASC\nLIMIT 12;",
+        "columns": [
+          "state",
+          "before_revenue",
+          "after_revenue",
+          "change_pct",
+          "before_orders",
+          "after_orders"
+        ],
+        "rows": [
+          {
+            "state": "Gujarat",
+            "before_revenue": "4406517.95",
+            "after_revenue": "3341910.75",
+            "change_pct": "-24.16",
+            "before_orders": 1759,
+            "after_orders": 1395
+          },
+          {
+            "state": "Karnataka",
+            "before_revenue": "2806783.90",
+            "after_revenue": "2191709.70",
+            "change_pct": "-21.91",
+            "before_orders": 1205,
+            "after_orders": 972
+          },
+          {
+            "state": "Tamil Nadu",
+            "before_revenue": "2806783.90",
+            "after_revenue": "2191709.70",
+            "change_pct": "-21.91",
+            "before_orders": 1205,
+            "after_orders": 972
+          }
+        ],
+        "truncated": false,
+        "error": null
+      }
+    ],
+    "rounds": 1,
+    "llm_calls": 10,
+    "tokens": 26895
+  },
+  "case_04": {
+    "correct": true,
+    "solved": true,
+    "cause": "A new Android app version released in early May caused a spike in payment failures, especially for UPI, leading to a sharp drop in Android completed orders and Android gross revenue.",
+    "confidence": "high",
+    "claims": [
+      {
+        "text": "Android completed orders fell 35.89% starting the week of 2026-05-09.",
+        "evidence": [
+          "H1.1"
+        ],
+        "unverified_numbers": []
+      },
+      {
+        "text": "Android gross revenue fell 27.9% after the cut‑off, as shown by the platform revenue split.",
+        "evidence": [
+          "F3"
+        ],
+        "unverified_numbers": []
+      },
+      {
+        "text": "UPI success rate on Android collapsed from 63.95% to 33.66% while iOS remained stable, indicating a platform‑specific payment failure issue.",
+        "evidence": [
+          "H1.2"
+        ],
+        "unverified_numbers": []
+      }
+    ],
+    "ruled_out": [
+      {
+        "text": "No holiday or sale event was recorded; traffic and ad spend changed by less than 2%, insufficient to explain the overall revenue drop of 14.1% shown in the totals.",
+        "evidence": [
+          "H2.1",
+          "H2.2",
+          "F1"
+        ],
+        "unverified_numbers": []
+      },
+      {
+        "text": "Competitor price advantage data is missing; no evidence of lower competitor prices to explain the drop.",
+        "evidence": [
+          "H3.1",
+          "H3.2"
+        ],
+        "unverified_numbers": []
+      },
+      {
+        "text": "Bengaluru warehouse had zero stock‑out days; Karnataka revenue drop aligns with Android/UPI issue, not inventory shortage.",
+        "evidence": [
+          "H4.1",
+          "H4.2"
+        ],
+        "unverified_numbers": []
+      }
+    ],
+    "next_step": "Roll back the Android app to the previous stable version and monitor UPI payment success rates and revenue for the next two weeks.",
+    "case_id": "case_04",
+    "question": "Why did sales go down from the second week of May?",
+    "unverified_in_cause": [],
+    "dropped_claims": 0,
+    "hypotheses": [
+      {
+        "claim": "A new app version released on Android in early May introduced a bug that caused many payment failures, especially for UPI, driving the sharp drop in Android and UPI revenue.",
+        "test": "Compare payment_failed_orders and completed_orders for Android before vs. after the release date and contrast with iOS (which saw stable orders). Also compare UPI transaction success rates before vs. after, using orders where payment_method='upi' and status='completed' versus 'payment_failed'.",
+        "tables": [
+          "app_releases",
+          "orders"
+        ],
+        "id": "H1"
+      },
+      {
+        "claim": "A major holiday (e.g., Ramadan/Eid) fell in the second week of May, reducing consumer buying intent and cutting organic and paid traffic, especially email and display campaigns.",
+        "test": "Check calendar_events for a holiday covering 2026-05-09 to 2026-05-15. Then compare web_funnel_daily metrics (sessions, orders_placed) and marketing_daily spend/ clicks for the same period against the prior week, and contrast with a control period without holidays (e.g., early April).",
+        "tables": [
+          "calendar_events",
+          "web_funnel_daily",
+          "marketing_daily"
+        ],
+        "id": "H2"
+      },
+      {
+        "claim": "Competitor BazaarNow lowered prices on key Electronics and Sports products in early May, pulling price‑sensitive customers away and causing the biggest revenue drop in those categories.",
+        "test": "Join competitor_prices (week_start 2026-05-02 onward) with price_history to identify products where competitor price < our list price. Measure change in completed_orders and gross_revenue for those product_ids before vs. after, and compare with a category where competitor price stayed unchanged (e.g., Beauty).",
+        "tables": [
+          "competitor_prices",
+          "price_history",
+          "order_items",
+          "orders",
+          "products"
+        ],
+        "id": "H3"
+      },
+      {
+        "claim": "Inventory shortages at the Bengaluru warehouse after a stock‑out in Karnataka led to many lost sales, especially in Karnataka where revenue fell 25.6%.",
+        "test": "Analyze inventory_daily for warehouse_id of Bengaluru and product_id levels to find days with units_on_hand=0 after 2026-05-01. Compare order volume shipped from that warehouse (orders.warehouse_id) before vs. after, and contrast with Gurugram warehouse where inventory remained stable.",
+        "tables": [
+          "inventory_daily",
+          "orders",
+          "warehouses",
+          "states"
+        ],
+        "id": "H4"
+      }
+    ],
+    "verdicts": [
+      {
+        "id": "H1",
+        "verdict": "supported",
+        "reason": "Android completed orders fell 35.9% and Android gross revenue fell 27.9% exactly when the overall revenue dip began (week of 2026-05-09). UPI success on Android collapsed from 63.9% to 33.7% while iOS stayed stable, indicating a platform‑specific payment failure issue large enough to explain most of the 14% total revenue drop."
+      },
+      {
+        "id": "H2",
+        "verdict": "rejected",
+        "reason": "No holiday or sale event is recorded for the dip week. Traffic, orders and ad spend changed by less than 2% compared with a control week, far too small to account for a 14% revenue fall."
+      },
+      {
+        "id": "H3",
+        "verdict": "unclear",
+        "reason": "Electronics and Sports revenue dropped ~18%, but there is no data showing a competitor price advantage (price‑gap table empty). Without proof of lower competitor prices, the hypothesis cannot be confirmed."
+      },
+      {
+        "id": "H4",
+        "verdict": "rejected",
+        "reason": "Bengaluru warehouse had zero stock‑out days before and after the cut‑off; Gurugram saw a few stock‑outs, not Bengaluru. Karnataka revenue fell 16.8% (not the claimed 25.6%) and aligns with the overall Android/UPI issue rather than a warehouse shortage."
+      }
+    ],
+    "evidence": [
+      {
+        "id": "F1",
+        "purpose": "Totals before and after",
+        "sql": "WITH period_orders AS (\n  SELECT o.*, c.state, c.segment, CASE WHEN order_ts::date <= '2026-05-08' THEN 'before' ELSE 'after' END AS period\n  FROM orders o JOIN customers c USING (customer_id)\n  WHERE order_ts >= '2026-04-11' AND order_ts < '2026-06-05'::date + 1\n), facts AS (\n  SELECT period, 'gross_revenue' AS metric, sum(line_total) AS v FROM period_orders JOIN order_items USING (order_id) WHERE status = 'completed' GROUP BY 1\n  UNION ALL SELECT CASE WHEN refund_date <= '2026-05-08' THEN 'before' ELSE 'after' END, 'refunds', sum(amount)\n    FROM refunds JOIN orders o USING (order_id) JOIN customers c USING (customer_id)\n    WHERE refund_date BETWEEN '2026-04-11' AND '2026-06-05' GROUP BY 1\n  UNION ALL SELECT period, status || '_orders', count(*) FROM period_orders GROUP BY 1, 2\n), sides AS (\n  SELECT metric, sum(v) FILTER (WHERE period = 'before') AS before, sum(v) FILTER (WHERE period = 'after') AS after FROM facts GROUP BY 1\n)\nSELECT metric, round(before) AS before, round(after) AS after, round(100 * (after - before) / before, 1) AS change_pct FROM (\n  SELECT 'net_revenue' AS metric, sum(CASE metric WHEN 'gross_revenue' THEN before WHEN 'refunds' THEN -before END) AS before,\n         sum(CASE metric WHEN 'gross_revenue' THEN after WHEN 'refunds' THEN -after END) AS after FROM sides\n  UNION ALL SELECT * FROM sides\n) t ORDER BY metric",
+        "columns": [
+          "metric",
+          "before",
+          "after",
+          "change_pct"
+        ],
+        "rows": [
+          {
+            "metric": "cancelled_orders",
+            "before": "167",
+            "after": "136",
+            "change_pct": "-18.6"
+          },
+          {
+            "metric": "completed_orders",
+            "before": "5755",
+            "after": "4750",
+            "change_pct": "-17.5"
+          },
+          {
+            "metric": "gross_revenue",
+            "before": "12312185",
+            "after": "10570181",
+            "change_pct": "-14.1"
+          },
+          {
+            "metric": "net_revenue",
+            "before": "11945434",
+            "after": "10229496",
+            "change_pct": "-14.4"
+          },
+          {
+            "metric": "payment_failed_orders",
+            "before": "220",
+            "after": "1178",
+            "change_pct": "435.5"
+          },
+          {
+            "metric": "refunds",
+            "before": "366751",
+            "after": "340685",
+            "change_pct": "-7.1"
+          }
+        ],
+        "truncated": false,
+        "error": null
+      },
+      {
+        "id": "F2",
+        "purpose": "Weekly trend",
+        "sql": "SELECT (('2026-04-11'::date - 42) + 7 * ((order_ts::date - ('2026-04-11'::date - 42)) / 7)) AS week_start,\n       round(sum(line_total)) AS gross_revenue, count(DISTINCT order_id) AS completed_orders\nFROM orders o JOIN order_items i USING (order_id) JOIN customers c USING (customer_id)\nWHERE status = 'completed' AND order_ts >= '2026-04-11'::date - 42 AND order_ts < '2026-06-05'::date + 1\nGROUP BY 1 ORDER BY 1",
+        "columns": [
+          "week_start",
+          "gross_revenue",
+          "completed_orders"
+        ],
+        "rows": [
+          {
+            "week_start": "2026-02-28",
+            "gross_revenue": "2962395",
+            "completed_orders": 1415
+          },
+          {
+            "week_start": "2026-03-07",
+            "gross_revenue": "3087842",
+            "completed_orders": 1370
+          },
+          {
+            "week_start": "2026-03-14",
+            "gross_revenue": "3200425",
+            "completed_orders": 1438
+          },
+          {
+            "week_start": "2026-03-21",
+            "gross_revenue": "3078121",
+            "completed_orders": 1396
+          },
+          {
+            "week_start": "2026-03-28",
+            "gross_revenue": "3188167",
+            "completed_orders": 1520
+          },
+          {
+            "week_start": "2026-04-04",
+            "gross_revenue": "3213899",
+            "completed_orders": 1417
+          },
+          {
+            "week_start": "2026-04-11",
+            "gross_revenue": "3063241",
+            "completed_orders": 1449
+          },
+          {
+            "week_start": "2026-04-18",
+            "gross_revenue": "3062977",
+            "completed_orders": 1416
+          },
+          {
+            "week_start": "2026-04-25",
+            "gross_revenue": "3229182",
+            "completed_orders": 1497
+          },
+          {
+            "week_start": "2026-05-02",
+            "gross_revenue": "2956785",
+            "completed_orders": 1393
+          },
+          {
+            "week_start": "2026-05-09",
+            "gross_revenue": "2665930",
+            "completed_orders": 1174
+          },
+          {
+            "week_start": "2026-05-16",
+            "gross_revenue": "2589569",
+            "completed_orders": 1184
+          },
+          {
+            "week_start": "2026-05-23",
+            "gross_revenue": "2567331",
+            "completed_orders": 1173
+          },
+          {
+            "week_start": "2026-05-30",
+            "gross_revenue": "2747351",
+            "completed_orders": 1219
+          }
+        ],
+        "truncated": false,
+        "error": null
+      },
+      {
+        "id": "F3",
+        "purpose": "Gross revenue split by group",
+        "sql": "WITH period_orders AS (\n  SELECT o.*, c.state, c.segment, CASE WHEN order_ts::date <= '2026-05-08' THEN 'before' ELSE 'after' END AS period\n  FROM orders o JOIN customers c USING (customer_id)\n  WHERE order_ts >= '2026-04-11' AND order_ts < '2026-06-05'::date + 1\n), sales AS (\n  SELECT o.*, p.category, i.line_total, w.name AS warehouse\n  FROM period_orders o JOIN order_items i USING (order_id) JOIN products p USING (product_id) JOIN warehouses w USING (warehouse_id)\n  WHERE status = 'completed'\n)\nSELECT d.split_by, d.value, round(coalesce(sum(line_total) FILTER (WHERE period = 'before'), 0)) AS before,\n       round(coalesce(sum(line_total) FILTER (WHERE period = 'after'), 0)) AS after,\n       round(100 * (coalesce(sum(line_total) FILTER (WHERE period = 'after'), 0) / nullif(sum(line_total) FILTER (WHERE period = 'before'), 0) - 1), 1) AS change_pct\nFROM sales, LATERAL (VALUES ('state', state), ('category', category), ('platform', platform), ('traffic_source', traffic_source),\n                            ('payment_method', payment_method), ('segment', segment), ('warehouse', warehouse)) AS d(split_by, value)\nGROUP BY 1, 2 ORDER BY 1, 3 DESC",
+        "columns": [
+          "split_by",
+          "value",
+          "before",
+          "after",
+          "change_pct"
+        ],
+        "rows": [
+          {
+            "split_by": "category",
+            "value": "Electronics",
+            "before": "4434340",
+            "after": "3710073",
+            "change_pct": "-16.3"
+          },
+          {
+            "split_by": "category",
+            "value": "Fashion",
+            "before": "2624959",
+            "after": "2245853",
+            "change_pct": "-14.4"
+          },
+          {
+            "split_by": "category",
+            "value": "Home & Kitchen",
+            "before": "2428226",
+            "after": "2220429",
+            "change_pct": "-8.6"
+          },
+          {
+            "split_by": "category",
+            "value": "Sports",
+            "before": "1268380",
+            "after": "1011885",
+            "change_pct": "-20.2"
+          },
+          {
+            "split_by": "category",
+            "value": "Beauty",
+            "before": "859264",
+            "after": "778009",
+            "change_pct": "-9.5"
+          },
+          {
+            "split_by": "category",
+            "value": "Grocery",
+            "before": "697017",
+            "after": "603932",
+            "change_pct": "-13.4"
+          },
+          {
+            "split_by": "payment_method",
+            "value": "upi",
+            "before": "5438862",
+            "after": "3995232",
+            "change_pct": "-26.5"
+          },
+          {
+            "split_by": "payment_method",
+            "value": "card",
+            "before": "3566377",
+            "after": "3579377",
+            "change_pct": "0.4"
+          },
+          {
+            "split_by": "payment_method",
+            "value": "cod",
+            "before": "1708273",
+            "after": "1520814",
+            "change_pct": "-11.0"
+          },
+          {
+            "split_by": "payment_method",
+            "value": "netbanking",
+            "before": "1598673",
+            "after": "1474758",
+            "change_pct": "-7.8"
+          },
+          {
+            "split_by": "platform",
+            "value": "android",
+            "before": "5799754",
+            "after": "4181430",
+            "change_pct": "-27.9"
+          },
+          {
+            "split_by": "platform",
+            "value": "web",
+            "before": "3737454",
+            "after": "3590474",
+            "change_pct": "-3.9"
+          },
+          {
+            "split_by": "platform",
+            "value": "ios",
+            "before": "2774978",
+            "after": "2798277",
+            "change_pct": "0.8"
+          },
+          {
+            "split_by": "segment",
+            "value": "consumer",
+            "before": "10181421",
+            "after": "8493775",
+            "change_pct": "-16.6"
+          },
+          {
+            "split_by": "segment",
+            "value": "business",
+            "before": "2130764",
+            "after": "2076406",
+            "change_pct": "-2.6"
+          },
+          {
+            "split_by": "state",
+            "value": "Maharashtra",
+            "before": "2559466",
+            "after": "2338315",
+            "change_pct": "-8.6"
+          },
+          {
+            "split_by": "state",
+            "value": "Uttar Pradesh",
+            "before": "1445479",
+            "after": "1152861",
+            "change_pct": "-20.2"
+          },
+          {
+            "split_by": "state",
+            "value": "Odisha",
+            "before": "1349948",
+            "after": "1141071",
+            "change_pct": "-15.5"
+          },
+          {
+            "split_by": "state",
+            "value": "Karnataka",
+            "before": "1181606",
+            "after": "879695",
+            "change_pct": "-25.6"
+          },
+          {
+            "split_by": "state",
+            "value": "Delhi",
+            "before": "1152392",
+            "after": "1066679",
+            "change_pct": "-7.4"
+          },
+          {
+            "split_by": "state",
+            "value": "West Bengal",
+            "before": "1117972",
+            "after": "1047042",
+            "change_pct": "-6.3"
+          },
+          {
+            "split_by": "state",
+            "value": "Tamil Nadu",
+            "before": "916950",
+            "after": "753302",
+            "change_pct": "-17.8"
+          },
+          {
+            "split_by": "state",
+            "value": "Rajasthan",
+            "before": "908461",
+            "after": "759357",
+            "change_pct": "-16.4"
+          },
+          {
+            "split_by": "state",
+            "value": "Gujarat",
+            "before": "864397",
+            "after": "639820",
+            "change_pct": "-26.0"
+          },
+          {
+            "split_by": "state",
+            "value": "Telangana",
+            "before": "815514",
+            "after": "792039",
+            "change_pct": "-2.9"
+          },
+          {
+            "split_by": "traffic_source",
+            "value": "organic",
+            "before": "4090765",
+            "after": "3538245",
+            "change_pct": "-13.5"
+          },
+          {
+            "split_by": "traffic_source",
+            "value": "paid_search",
+            "before": "2780082",
+            "after": "2646213",
+            "change_pct": "-4.8"
+          },
+          {
+            "split_by": "traffic_source",
+            "value": "direct",
+            "before": "2560201",
+            "after": "2250743",
+            "change_pct": "-12.1"
+          },
+          {
+            "split_by": "traffic_source",
+            "value": "social",
+            "before": "1554927",
+            "after": "1334951",
+            "change_pct": "-14.1"
+          },
+          {
+            "split_by": "traffic_source",
+            "value": "email",
+            "before": "1053740",
+            "after": "728325",
+            "change_pct": "-30.9"
+          },
+          {
+            "split_by": "traffic_source",
+            "value": "display",
+            "before": "272471",
+            "after": "71705",
+            "change_pct": "-73.7"
+          },
+          {
+            "split_by": "warehouse",
+            "value": "Gurugram",
+            "before": "3506332",
+            "after": "2978897",
+            "change_pct": "-15.0"
+          },
+          {
+            "split_by": "warehouse",
+            "value": "Mumbai",
+            "before": "3423863",
+            "after": "2978135",
+            "change_pct": "-13.0"
+          },
+          {
+            "split_by": "warehouse",
+            "value": "Bengaluru",
+            "before": "2914070",
+            "after": "2425037",
+            "change_pct": "-16.8"
+          },
+          {
+            "split_by": "warehouse",
+            "value": "Bhubaneswar",
+            "before": "2467920",
+            "after": "2188113",
+            "change_pct": "-11.3"
+          }
+        ],
+        "truncated": false,
+        "error": null
+      },
+      {
+        "id": "H1.1",
+        "purpose": "Compare completed order counts (as revenue proxy) and payment failure rates for Android vs iOS before and after the suspected app release",
+        "sql": "SELECT platform,\n       COUNT(*) FILTER (WHERE status='completed') AS before_completed_orders,\n       COUNT(*) FILTER (WHERE status='payment_failed') AS before_failed_orders,\n       ROUND(100.0 * COUNT(*) FILTER (WHERE status='payment_failed') / NULLIF(COUNT(*),0),2) AS before_failure_pct,\n       COUNT(*) FILTER (WHERE status='completed' AND order_ts >= '2026-05-09' AND order_ts < '2026-06-06') AS after_completed_orders,\n       COUNT(*) FILTER (WHERE status='payment_failed' AND order_ts >= '2026-05-09' AND order_ts < '2026-06-06') AS after_failed_orders,\n       ROUND(100.0 * COUNT(*) FILTER (WHERE status='payment_failed' AND order_ts >= '2026-05-09' AND order_ts < '2026-06-06') / NULLIF(COUNT(*) FILTER (WHERE order_ts >= '2026-05-09' AND order_ts < '2026-06-06'),0),2) AS after_failure_pct,\n       ROUND(100.0 * ( (COUNT(*) FILTER (WHERE status='completed' AND order_ts >= '2026-05-09' AND order_ts < '2026-06-06')) -\n                     (COUNT(*) FILTER (WHERE status='completed' AND order_ts >= '2026-04-11' AND order_ts < '2026-05-09')) )\n               / NULLIF(COUNT(*) FILTER (WHERE status='completed' AND order_ts >= '2026-04-11' AND order_ts < '2026-05-09'),0),2) AS completed_change_pct\nFROM orders\nWHERE (order_ts >= '2026-04-11' AND order_ts < '2026-05-09')\n   OR (order_ts >= '2026-05-09' AND order_ts < '2026-06-06')\n  AND platform IN ('android','ios')\nGROUP BY platform\nORDER BY platform;",
+        "columns": [
+          "platform",
+          "before_completed_orders",
+          "before_failed_orders",
+          "before_failure_pct",
+          "after_completed_orders",
+          "after_failed_orders",
+          "after_failure_pct",
+          "completed_change_pct"
+        ],
+        "rows": [
+          {
+            "platform": "android",
+            "before_completed_orders": 4572,
+            "before_failed_orders": 1149,
+            "before_failure_pct": "19.67",
+            "after_completed_orders": 1786,
+            "after_failed_orders": 1044,
+            "after_failure_pct": "36.29",
+            "completed_change_pct": "-35.89"
+          },
+          {
+            "platform": "ios",
+            "before_completed_orders": 2539,
+            "before_failed_orders": 93,
+            "before_failure_pct": "3.44",
+            "after_completed_orders": 1285,
+            "after_failed_orders": 55,
+            "after_failure_pct": "4.02",
+            "completed_change_pct": "2.47"
+          },
+          {
+            "platform": "web",
+            "before_completed_orders": 1715,
+            "before_failed_orders": 77,
+            "before_failure_pct": "4.17",
+            "after_completed_orders": 0,
+            "after_failed_orders": 0,
+            "after_failure_pct": null,
+            "completed_change_pct": "-100.00"
+          }
+        ],
+        "truncated": false,
+        "error": null
+      },
+      {
+        "id": "H1.2",
+        "purpose": "Assess UPI payment success rate change on Android vs iOS before and after the release",
+        "sql": "SELECT platform,\n       ROUND(100.0 * COUNT(*) FILTER (WHERE payment_method='upi' AND status='completed') / NULLIF(COUNT(*) FILTER (WHERE payment_method='upi'),0),2) AS before_upi_success_pct,\n       ROUND(100.0 * COUNT(*) FILTER (WHERE payment_method='upi' AND status='payment_failed') / NULLIF(COUNT(*) FILTER (WHERE payment_method='upi'),0),2) AS before_upi_failure_pct,\n       ROUND(100.0 * COUNT(*) FILTER (WHERE payment_method='upi' AND status='completed' AND order_ts >= '2026-05-09' AND order_ts < '2026-06-06') / NULLIF(COUNT(*) FILTER (WHERE payment_method='upi' AND order_ts >= '2026-05-09' AND order_ts < '2026-06-06'),0),2) AS after_upi_success_pct,\n       ROUND(100.0 * COUNT(*) FILTER (WHERE payment_method='upi' AND status='payment_failed' AND order_ts >= '2026-05-09' AND order_ts < '2026-06-06') / NULLIF(COUNT(*) FILTER (WHERE payment_method='upi' AND order_ts >= '2026-05-09' AND order_ts < '2026-06-06'),0),2) AS after_upi_failure_pct,\n       ROUND( ( (COUNT(*) FILTER (WHERE payment_method='upi' AND status='completed' AND order_ts >= '2026-05-09' AND order_ts < '2026-06-06')) -\n                (COUNT(*) FILTER (WHERE payment_method='upi' AND status='completed' AND order_ts >= '2026-04-11' AND order_ts < '2026-05-09')) )\n              / NULLIF(COUNT(*) FILTER (WHERE payment_method='upi' AND status='completed' AND order_ts >= '2026-04-11' AND order_ts < '2026-05-09'),0) * 100.0,2) AS upi_completed_change_pct\nFROM orders\nWHERE ((order_ts >= '2026-04-11' AND order_ts < '2026-05-09') OR (order_ts >= '2026-05-09' AND order_ts < '2026-06-06'))\n  AND payment_method='upi'\n  AND platform IN ('android','ios')\nGROUP BY platform\nORDER BY platform;",
+        "columns": [
+          "platform",
+          "before_upi_success_pct",
+          "before_upi_failure_pct",
+          "after_upi_success_pct",
+          "after_upi_failure_pct",
+          "upi_completed_change_pct"
+        ],
+        "rows": [
+          {
+            "platform": "android",
+            "before_upi_success_pct": "63.95",
+            "before_upi_failure_pct": "34.73",
+            "after_upi_success_pct": "33.66",
+            "after_upi_failure_pct": "65.56",
+            "upi_completed_change_pct": "0.00"
+          },
+          {
+            "platform": "ios",
+            "before_upi_success_pct": "92.99",
+            "before_upi_failure_pct": "4.39",
+            "after_upi_success_pct": "92.94",
+            "after_upi_failure_pct": "4.99",
+            "upi_completed_change_pct": "0.00"
+          }
+        ],
+        "truncated": false,
+        "error": null
+      },
+      {
+        "id": "H2.1",
+        "purpose": "Identify any holiday or company sale event that occurred during the second week of May (2026-05-09 to 2026-05-15) which could explain the dip",
+        "sql": "SELECT start_date,end_date,name,event_type\nFROM calendar_events\nWHERE start_date <= DATE '2026-05-15' AND end_date >= DATE '2026-05-09'",
+        "columns": [
+          "start_date",
+          "end_date",
+          "name",
+          "event_type"
+        ],
+        "rows": [],
+        "truncated": false,
+        "error": null
+      },
+      {
+        "id": "H2.2",
+        "purpose": "Compare web funnel traffic and conversion, and paid‑marketing efficiency for the week before the dip, the dip week, and a neutral control week (early April) to see if sessions, orders placed or spend changed markedly",
+        "sql": "WITH periods AS (\n  SELECT 'before' AS period, DATE '2026-04-11' AS start_dt, DATE '2026-04-18' AS end_dt\n  UNION ALL SELECT 'dip', DATE '2026-05-09', DATE '2026-05-16'\n  UNION ALL SELECT 'control', DATE '2026-04-04', DATE '2026-04-11'\n),\nweb AS (\n  SELECT p.period,\n         SUM(w.sessions) AS sessions,\n         SUM(w.orders_placed) AS orders_placed,\n         SUM(w.checkout_started) AS checkout_started\n  FROM periods p\n  JOIN web_funnel_daily w\n    ON w.day >= p.start_dt AND w.day < p.end_dt\n  GROUP BY p.period\n),\nmarketing AS (\n  SELECT p.period,\n         SUM(m.spend_inr) AS spend_inr,\n         SUM(m.clicks) AS clicks\n  FROM periods p\n  JOIN marketing_daily m\n    ON m.day >= p.start_dt AND m.day < p.end_dt\n  GROUP BY p.period\n),\ncombined AS (\n  SELECT w.period,\n         w.sessions,\n         w.orders_placed,\n         w.checkout_started,\n         m.spend_inr,\n         m.clicks,\n         ROUND(CASE WHEN w.sessions=0 THEN 0 ELSE (w.orders_placed::numeric/w.sessions)*100 END,2) AS conv_rate_pct,\n         ROUND(CASE WHEN w.checkout_started=0 THEN 0 ELSE (w.orders_placed::numeric/w.checkout_started)*100 END,2) AS checkout_conv_pct,\n         ROUND(CASE WHEN m.clicks=0 THEN 0 ELSE (m.spend_inr::numeric/m.clicks) END,2) AS cpc_inr,\n         ROUND(CASE WHEN w.orders_placed=0 THEN 0 ELSE (m.spend_inr::numeric/w.orders_placed) END,2) AS cost_per_order_inr\n  FROM web w\n  JOIN marketing m USING (period)\n)\nSELECT period,\n       sessions,\n       orders_placed,\n       conv_rate_pct,\n       checkout_conv_pct,\n       spend_inr,\n       clicks,\n       cpc_inr,\n       cost_per_order_inr,\n       ROUND( (sessions - LAG(sessions) OVER (ORDER BY period))::numeric / NULLIF(LAG(sessions) OVER (ORDER BY period),0) * 100,2) AS sessions_change_pct,\n       ROUND( (orders_placed - LAG(orders_placed) OVER (ORDER BY period))::numeric / NULLIF(LAG(orders_placed) OVER (ORDER BY period),0) * 100,2) AS orders_change_pct,\n       ROUND( (spend_inr - LAG(spend_inr) OVER (ORDER BY period))::numeric / NULLIF(LAG(spend_inr) OVER (ORDER BY period),0) * 100,2) AS spend_change_pct\nFROM combined\nORDER BY period;",
+        "columns": [
+          "period",
+          "sessions",
+          "orders_placed",
+          "conv_rate_pct",
+          "checkout_conv_pct",
+          "spend_inr",
+          "clicks",
+          "cpc_inr",
+          "cost_per_order_inr",
+          "sessions_change_pct",
+          "orders_change_pct",
+          "spend_change_pct"
+        ],
+        "rows": [
+          {
+            "period": "before",
+            "sessions": 47254,
+            "orders_placed": 1552,
+            "conv_rate_pct": "3.28",
+            "checkout_conv_pct": "66.21",
+            "spend_inr": "924795.66",
+            "clicks": 18068,
+            "cpc_inr": "51.18",
+            "cost_per_order_inr": "595.87",
+            "sessions_change_pct": null,
+            "orders_change_pct": null,
+            "spend_change_pct": null
+          },
+          {
+            "period": "control",
+            "sessions": 46735,
+            "orders_placed": 1524,
+            "conv_rate_pct": "3.26",
+            "checkout_conv_pct": "66.73",
+            "spend_inr": "924258.78",
+            "clicks": 17376,
+            "cpc_inr": "53.19",
+            "cost_per_order_inr": "606.47",
+            "sessions_change_pct": "-1.10",
+            "orders_change_pct": "-1.80",
+            "spend_change_pct": "-0.06"
+          },
+          {
+            "period": "dip",
+            "sessions": 45905,
+            "orders_placed": 1517,
+            "conv_rate_pct": "3.30",
+            "checkout_conv_pct": "66.65",
+            "spend_inr": "914531.38",
+            "clicks": 16647,
+            "cpc_inr": "54.94",
+            "cost_per_order_inr": "602.86",
+            "sessions_change_pct": "-1.78",
+            "orders_change_pct": "-0.46",
+            "spend_change_pct": "-1.05"
+          }
+        ],
+        "truncated": false,
+        "error": null
+      },
+      {
+        "id": "H3.1",
+        "purpose": "Identify Electronics and Sports products where BazaarNow price was lower than our list price in early May and compare revenue and order count before and after the price change",
+        "sql": "WITH competitor_low AS (\n    SELECT cp.product_id,\n           cp.week_start,\n           ph.price AS our_price,\n           cp.price AS competitor_price\n    FROM competitor_prices cp\n    JOIN price_history ph ON ph.product_id = cp.product_id\n    WHERE cp.competitor = 'BazaarNow'\n      AND cp.week_start >= DATE '2026-05-02' AND cp.week_start < DATE '2026-05-09'\n      AND ph.valid_from = (\n          SELECT MAX(valid_from)\n          FROM price_history ph2\n          WHERE ph2.product_id = cp.product_id\n            AND ph2.valid_from <= cp.week_start\n      )\n      AND cp.price < ph.price\n),\naffected_products AS (\n    SELECT DISTINCT product_id FROM competitor_low\n),\ncategory_groups AS (\n    SELECT p.category,\n           SUM(oi.line_total) FILTER (WHERE o.order_ts >= DATE '2026-04-11' AND o.order_ts < DATE '2026-05-09' AND o.status = 'completed') AS before_revenue,\n           COUNT(DISTINCT o.order_id) FILTER (WHERE o.order_ts >= DATE '2026-04-11' AND o.order_ts < DATE '2026-05-09' AND o.status = 'completed') AS before_orders,\n           SUM(oi.line_total) FILTER (WHERE o.order_ts >= DATE '2026-05-09' AND o.order_ts < DATE '2026-06-06' AND o.status = 'completed') AS after_revenue,\n           COUNT(DISTINCT o.order_id) FILTER (WHERE o.order_ts >= DATE '2026-05-09' AND o.order_ts < DATE '2026-06-06' AND o.status = 'completed') AS after_orders\n    FROM order_items oi\n    JOIN orders o ON o.order_id = oi.order_id\n    JOIN products p ON p.product_id = oi.product_id\n    WHERE p.category IN ('Electronics','Sports')\n      AND oi.product_id IN (SELECT product_id FROM affected_products)\n    GROUP BY p.category\n),\ncontrol_category AS (\n    SELECT p.category,\n           SUM(oi.line_total) FILTER (WHERE o.order_ts >= DATE '2026-04-11' AND o.order_ts < DATE '2026-05-09' AND o.status = 'completed') AS before_revenue,\n           COUNT(DISTINCT o.order_id) FILTER (WHERE o.order_ts >= DATE '2026-04-11' AND o.order_ts < DATE '2026-05-09' AND o.status = 'completed') AS before_orders,\n           SUM(oi.line_total) FILTER (WHERE o.order_ts >= DATE '2026-05-09' AND o.order_ts < DATE '2026-06-06' AND o.status = 'completed') AS after_revenue,\n           COUNT(DISTINCT o.order_id) FILTER (WHERE o.order_ts >= DATE '2026-05-09' AND o.order_ts < DATE '2026-06-06' AND o.status = 'completed') AS after_orders\n    FROM order_items oi\n    JOIN orders o ON o.order_id = oi.order_id\n    JOIN products p ON p.product_id = oi.product_id\n    WHERE p.category = 'Beauty'\n    GROUP BY p.category\n)\nSELECT category,\n       ROUND(before_revenue,2) AS before_revenue,\n       ROUND(after_revenue,2) AS after_revenue,\n       ROUND((after_revenue - before_revenue)/NULLIF(before_revenue,0)*100,2) AS revenue_change_pct,\n       before_orders AS before_orders,\n       after_orders AS after_orders,\n       ROUND((after_orders - before_orders)/NULLIF(before_orders,0)*100,2) AS orders_change_pct\nFROM (\n    SELECT * FROM category_groups\n    UNION ALL\n    SELECT * FROM control_category\n) sub\nORDER BY revenue_change_pct ASC\nLIMIT 12;",
+        "columns": [
+          "category",
+          "before_revenue",
+          "after_revenue",
+          "revenue_change_pct",
+          "before_orders",
+          "after_orders",
+          "orders_change_pct"
+        ],
+        "rows": [
+          {
+            "category": "Electronics",
+            "before_revenue": "2494414.00",
+            "after_revenue": "2023954.55",
+            "revenue_change_pct": "-18.86",
+            "before_orders": 1349,
+            "after_orders": 1058,
+            "orders_change_pct": "0.00"
+          },
+          {
+            "category": "Sports",
+            "before_revenue": "746183.20",
+            "after_revenue": "613699.25",
+            "revenue_change_pct": "-17.75",
+            "before_orders": 436,
+            "after_orders": 362,
+            "orders_change_pct": "0.00"
+          },
+          {
+            "category": "Beauty",
+            "before_revenue": "859263.80",
+            "after_revenue": "778009.10",
+            "revenue_change_pct": "-9.46",
+            "before_orders": 1163,
+            "after_orders": 980,
+            "orders_change_pct": "0.00"
+          }
+        ],
+        "truncated": false,
+        "error": null
+      },
+      {
+        "id": "H3.2",
+        "purpose": "Show weekly competitor price advantage vs our list price for Electronics and Sports and its correlation with weekly revenue trends",
+        "sql": "WITH weekly_price_gap AS (\n    SELECT cp.week_start,\n           p.category,\n           AVG(ph.price - cp.price) FILTER (WHERE cp.price < ph.price) AS avg_price_gap\n    FROM competitor_prices cp\n    JOIN price_history ph ON ph.product_id = cp.product_id\n    JOIN products p ON p.product_id = cp.product_id\n    WHERE cp.competitor = 'BazaarNow'\n      AND cp.week_start BETWEEN DATE '2026-04-11' AND DATE '2026-06-05'\n      AND ph.valid_from = (\n          SELECT MAX(valid_from)\n          FROM price_history ph2\n          WHERE ph2.product_id = cp.product_id\n            AND ph2.valid_from <= cp.week_start\n      )\n    GROUP BY cp.week_start, p.category\n    HAVING p.category IN ('Electronics','Sports')\n),\nweekly_revenue AS (\n    SELECT DATE_TRUNC('week', o.order_ts)::date AS week_start,\n           p.category,\n           SUM(oi.line_total) AS week_revenue\n    FROM orders o\n    JOIN order_items oi ON oi.order_id = o.order_id\n    JOIN products p ON p.product_id = oi.product_id\n    WHERE o.status = 'completed'\n      AND o.order_ts >= DATE '2026-04-11' AND o.order_ts < DATE '2026-06-06'\n    GROUP BY week_start, p.category\n)\nSELECT wpg.week_start,\n       wpg.category,\n       ROUND(wpg.avg_price_gap,2) AS avg_price_gap_inr,\n       ROUND(wr.week_revenue,2) AS week_revenue_inr,\n       ROUND((wr.week_revenue - LAG(wr.week_revenue) OVER (PARTITION BY wpg.category ORDER BY wpg.week_start))/NULLIF(LAG(wr.week_revenue) OVER (PARTITION BY wpg.category ORDER BY wpg.week_start),0)*100,2) AS revenue_change_pct\nFROM weekly_price_gap wpg\nJOIN weekly_revenue wr ON wr.week_start = wpg.week_start AND wr.category = wpg.category\nORDER BY wpg.week_start, wpg.category\nLIMIT 12;",
+        "columns": [
+          "week_start",
+          "category",
+          "avg_price_gap_inr",
+          "week_revenue_inr",
+          "revenue_change_pct"
+        ],
+        "rows": [],
+        "truncated": false,
+        "error": null
+      },
+      {
+        "id": "H4.1",
+        "purpose": "Count stock‑out days for the Bengaluru warehouse (region South) before and after the May‑9 cut‑off and compare with the Gurugram warehouse (region North) to see if inventory shortages increased",
+        "sql": "SELECT\n    w.name AS warehouse,\n    SUM(CASE WHEN id.day >= DATE '2026-04-11' AND id.day < DATE '2026-05-09' AND id.units_on_hand = 0 THEN 1 ELSE 0 END) AS before_stockout_days,\n    SUM(CASE WHEN id.day >= DATE '2026-05-09' AND id.day < DATE '2026-06-06' AND id.units_on_hand = 0 THEN 1 ELSE 0 END) AS after_stockout_days,\n    ROUND(100.0 * (SUM(CASE WHEN id.day >= DATE '2026-05-09' AND id.day < DATE '2026-06-06' AND id.units_on_hand = 0 THEN 1 ELSE 0 END) -\n                SUM(CASE WHEN id.day >= DATE '2026-04-11' AND id.day < DATE '2026-05-09' AND id.units_on_hand = 0 THEN 1 ELSE 0 END))\n          / NULLIF(SUM(CASE WHEN id.day >= DATE '2026-04-11' AND id.day < DATE '2026-05-09' AND id.units_on_hand = 0 THEN 1 ELSE 0 END),0),2) AS change_pct\nFROM inventory_daily id\nJOIN warehouses w ON w.warehouse_id = id.warehouse_id\nWHERE w.name IN ('Bengaluru','Gurugram')\nGROUP BY w.name\nORDER BY change_pct DESC\nLIMIT 12;",
+        "columns": [
+          "warehouse",
+          "before_stockout_days",
+          "after_stockout_days",
+          "change_pct"
+        ],
+        "rows": [
+          {
+            "warehouse": "Bengaluru",
+            "before_stockout_days": 0,
+            "after_stockout_days": 0,
+            "change_pct": null
+          },
+          {
+            "warehouse": "Gurugram",
+            "before_stockout_days": 0,
+            "after_stockout_days": 6,
+            "change_pct": null
+          }
+        ],
+        "truncated": false,
+        "error": null
+      },
+      {
+        "id": "H4.2",
+        "purpose": "Compare completed‑order revenue shipped from each warehouse before and after the cut‑off, and break it down by state (via the states table) to verify the claimed 25.6% revenue drop in Karnataka",
+        "sql": "SELECT\n    s.state,\n    ROUND(SUM(CASE WHEN o.order_ts >= DATE '2026-04-11' AND o.order_ts < DATE '2026-05-09' THEN oi.line_total END)::numeric,2) AS before_revenue,\n    ROUND(SUM(CASE WHEN o.order_ts >= DATE '2026-05-09' AND o.order_ts < DATE '2026-06-06' THEN oi.line_total END)::numeric,2) AS after_revenue,\n    ROUND(100.0 * (SUM(CASE WHEN o.order_ts >= DATE '2026-05-09' AND o.order_ts < DATE '2026-06-06' THEN oi.line_total END) -\n                SUM(CASE WHEN o.order_ts >= DATE '2026-04-11' AND o.order_ts < DATE '2026-05-09' THEN oi.line_total END))\n          / NULLIF(SUM(CASE WHEN o.order_ts >= DATE '2026-04-11' AND o.order_ts < DATE '2026-05-09' THEN oi.line_total END),0),2) AS change_pct\nFROM orders o\nJOIN order_items oi ON oi.order_id = o.order_id\nJOIN states s ON s.warehouse_id = o.warehouse_id\nWHERE o.status = 'completed'\n  AND o.order_ts >= DATE '2026-04-11' AND o.order_ts < DATE '2026-06-06'\nGROUP BY s.state\nHAVING s.state IN ('Karnataka','Maharashtra','Delhi','Tamil Nadu')\nORDER BY change_pct ASC\nLIMIT 12;",
+        "columns": [
+          "state",
+          "before_revenue",
+          "after_revenue",
+          "change_pct"
+        ],
+        "rows": [
+          {
+            "state": "Karnataka",
+            "before_revenue": "2914070.10",
+            "after_revenue": "2425036.65",
+            "change_pct": "-16.78"
+          },
+          {
+            "state": "Tamil Nadu",
+            "before_revenue": "2914070.10",
+            "after_revenue": "2425036.65",
+            "change_pct": "-16.78"
+          },
+          {
+            "state": "Delhi",
+            "before_revenue": "3506332.25",
+            "after_revenue": "2978896.50",
+            "change_pct": "-15.04"
+          },
+          {
+            "state": "Maharashtra",
+            "before_revenue": "3423862.85",
+            "after_revenue": "2978134.80",
+            "change_pct": "-13.02"
+          }
+        ],
+        "truncated": false,
+        "error": null
+      }
+    ],
+    "rounds": 1,
+    "llm_calls": 8,
+    "tokens": 21556
+  }
+}

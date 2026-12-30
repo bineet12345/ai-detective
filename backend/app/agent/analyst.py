@@ -18,14 +18,16 @@ from .sql_tool import QueryResult, SQLRejected, explain_error, run_sql
 MAX_ATTEMPTS = 3
 ROWS_FOR_ANSWER = 30
 
-SQL_PROMPT = """You are a careful data analyst for an Indian online store. Write one PostgreSQL SELECT query that answers the question.
-
-Rules:
-- Use only the tables and columns listed. Do not add a schema name. Money is in INR.
+SQL_RULES = """- Use only the tables and columns listed. Do not add a schema name. Money is in INR.
 - Do all calculations in SQL, including percentages and differences. Round money and percentages to 2 decimals.
 - Return only the columns needed, with clear names. For a ranking, include the value it is ranked by.
 - order_ts is a timestamp: for a date range use order_ts >= 'start' AND order_ts < 'day after the end'.
-- Joining orders to order_items repeats orders, so use count(DISTINCT order_id).
+- Joining orders to order_items repeats orders, so use count(DISTINCT order_id)."""
+
+SQL_PROMPT = """You are a careful data analyst for an Indian online store. Write one PostgreSQL SELECT query that answers the question.
+
+Rules:
+{rules}
 - If the listed data cannot answer the question, do not guess. Return an empty sql and give the reason.
 
 The data covers 2026-01-01 to 2026-06-29. If the question says before or after "the drop" or "the change", use {before_start} to {before_end} and {after_start} to {after_end}, both dates included.
@@ -95,18 +97,20 @@ def result_table(result: QueryResult) -> str:
 NUMBER = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?")
 
 
-def find_unverified_numbers(answer: str, question: str, result: QueryResult) -> list[str]:
-    """Hallucination check: each number in the answer must exist in the result or the question."""
-    known = {float(len(result.rows))}
-    texts = [question]
-    for row in result.rows:
+def known_numbers(rows: list[dict], texts: list[str]) -> set[float]:
+    """Every number that appears in the rows or in the texts."""
+    known, texts = {float(len(rows))}, list(texts)
+    for row in rows:
         for value in row.values():
             if isinstance(value, (int, float, Decimal)) and not isinstance(value, bool):
                 known.add(abs(float(value)))
             else:
                 texts.append(as_text(value))
     # Dates such as 2026-05-09 may be written as "9 May 2026"
-    known |= {float(n.replace(",", "")) for t in texts for n in re.findall(r"\d[\d,]*(?:\.\d+)?", t)}
+    return known | {float(n.replace(",", "")) for t in texts for n in re.findall(r"\d[\d,]*(?:\.\d+)?", t)}
+
+
+def missing_numbers(answer: str, known: set[float]) -> list[str]:
     missing = []
     for raw in NUMBER.findall(answer):
         raw = raw.rstrip(",")
@@ -115,6 +119,11 @@ def find_unverified_numbers(answer: str, question: str, result: QueryResult) -> 
         if not any(abs(k - number) <= 0.5 * 10 ** -decimals + 1e-9 for k in known):
             missing.append(raw)
     return missing
+
+
+def find_unverified_numbers(answer: str, question: str, result: QueryResult) -> list[str]:
+    """Hallucination check: each number in the answer must exist in the result or the question."""
+    return missing_numbers(answer, known_numbers(result.rows, [question]))
 
 
 def ask(case_id: str, question: str, llm) -> Answer:
@@ -136,7 +145,7 @@ def ask(case_id: str, question: str, llm) -> Answer:
         return reply.text
 
     periods = {k: case[k] for k in ("before_start", "before_end", "after_start", "after_end")}
-    messages = [{"role": "system", "content": SQL_PROMPT.format(context=describe(context), **periods)},
+    messages = [{"role": "system", "content": SQL_PROMPT.format(rules=SQL_RULES, context=describe(context), **periods)},
                 {"role": "user", "content": question}]
     result, previous_sql = None, None
     for attempt in range(1, MAX_ATTEMPTS + 1):

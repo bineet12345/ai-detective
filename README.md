@@ -2,8 +2,8 @@
 
 Ask why a business number moved. AI agents compete to explain it, and every claim links to the query behind it.
 
-**Status: Phase 2 of 8.** One agent turns a question into SQL, runs it safely, fixes its own errors and explains the answer.
-Finding causes with several agents comes in Phase 3.
+**Status: Phase 3 of 8.** A team of agents suggests causes, tests them with SQL, attacks weak ideas and writes a report.
+Stricter tests come in Phase 4.
 
 ## Run it
 
@@ -24,7 +24,9 @@ Run these in a second terminal while the app is running.
 
 | Task | Command |
 |---|---|
-| Ask the agent | `docker compose exec api python -m app.ask case_01 "How many orders were completed in March 2026?"` |
+| Investigate a case | `docker compose exec api python -m app.investigate case_04` |
+| Mark all 10 cases | `docker compose exec api python -m evals.run_phase3` |
+| Ask a simple question | `docker compose exec api python -m app.ask case_01 "How many orders were completed in March 2026?"` |
 | Run the 20-question test | `docker compose exec api python -m evals.run_phase2` |
 | Run the tests | `docker compose exec api pytest` |
 | List the cases | `docker compose exec api python -m app.show_cases` |
@@ -52,7 +54,26 @@ so the answer key holds the true cost of every effect.
 | `backend/app/main.py` | API |
 | `backend/tests/` | Checks that each cause is visible and agents cannot cheat |
 
-## How the agent works
+## How the detective team works
+
+```
+first look -> planner -> investigators (parallel) -> skeptic -> reporter
+                               ^                        |
+                               +-- needs more proof ----+
+```
+
+| Agent | Job |
+|---|---|
+| First look (no model) | Measures the drop: totals, weekly trend and where it happened |
+| Planner | Suggests up to 4 different causes, each with a test |
+| Investigators | Write and run SQL for one cause each, at the same time |
+| Skeptic | Rejects causes that are too small, badly timed or only symptoms. Can ask for one more round |
+| Reporter | Names the cause. Every claim must cite a query |
+
+Code enforces the rules: claims without real evidence are removed, numbers that are not in the cited evidence
+are flagged, and investigators stop after 12 model calls. The team is in `backend/app/agent/team.py`.
+
+## How the question agent works
 
 1. **Retrieve:** find the tables and business terms the question needs (BM25 keyword search).
 2. **Write:** the model writes one SQL query, or says the data cannot answer.

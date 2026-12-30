@@ -1,5 +1,6 @@
 """Checks on the agent using a scripted stand-in for the model, so no API key is needed."""
 import json
+import time
 
 import httpx
 import pytest
@@ -24,7 +25,7 @@ class FakeLLM:
     def __init__(self, *replies):
         self.replies, self.calls = list(replies), []
 
-    def complete(self, messages, json_mode=False):
+    def complete(self, messages, json_mode=False, effort="low"):
         self.calls.append(messages)
         reply = self.replies.pop(0)
         return Reply(json.dumps(reply) if isinstance(reply, dict) else reply, tokens=100)
@@ -171,6 +172,32 @@ def test_client_waits_and_retries_when_limited(monkeypatch):
     reply = llm.complete([{"role": "user", "content": "hi"}], json_mode=True)
     assert (reply.text, reply.tokens) == ("hi", 7) and 8 in waits
     assert sent[0]["response_format"] == {"type": "json_object"}
+
+
+def test_client_spreads_calls_to_stay_under_the_token_limit(monkeypatch):
+    llm, waits, _ = fake_server(monkeypatch, OK, OK)
+    monkeypatch.setattr(settings, "llm_requests_per_minute", 6000)
+    big = [{"role": "user", "content": "x" * 4 * 5000}]
+    llm.recent.append([time.monotonic(), 5000])  # a call that just used 5,000 of the 8,000 tokens
+    llm.complete(big)
+    assert 55 < max(waits) <= 60
+
+
+@pytest.mark.parametrize("error", [
+    {"message": "Failed to generate JSON. Please adjust your prompt. See 'failed_generation' for more details."},
+    {"message": "Bad output", "code": "json_validate_failed"},
+])
+def test_client_retries_without_strict_json(monkeypatch, error):
+    llm, _, sent = fake_server(monkeypatch, (400, {}, {"error": error}), OK)
+    assert llm.complete([{"role": "user", "content": "JSON please"}], json_mode=True).text == "hi"
+    assert "response_format" in sent[0] and "response_format" not in sent[1]
+
+
+def test_client_explains_other_errors(monkeypatch):
+    for status in (400, 413):
+        llm, _, _ = fake_server(monkeypatch, (status, {}, {"error": {"message": "too large"}}))
+        with pytest.raises(LLMError, match="too large"):
+            llm.complete([{"role": "user", "content": "hi"}])
 
 
 def test_client_stops_at_the_daily_limit(monkeypatch):

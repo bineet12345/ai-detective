@@ -7,11 +7,12 @@ from pydantic import BaseModel, Field
 
 from .agent.analyst import Answer, ask
 from .agent.llm import LLM, LLMError
+from .agent.team import Report, investigate
 from .db import readonly_connection
 from .metrics import compare, daily_revenue
 
-app = FastAPI(title="AI Detective", version="0.2.0",
-              description="Why did sales drop? Phase 2: one reliable agent.")
+app = FastAPI(title="AI Detective", version="0.3.0",
+              description="Why did sales drop? Phase 3: a team of agents finds the cause.")
 
 
 def find_case(conn, case_id: str) -> dict:
@@ -96,6 +97,17 @@ def ask_question(case_id: str, body: Question, llm=Depends(get_llm)) -> Answer:
     """Turns a question into SQL, runs it safely and explains the result."""
     try:
         return ask(case_id, body.question, llm)
+    except KeyError:
+        raise HTTPException(404, f"No case called {case_id}")
+    except LLMError as e:
+        raise HTTPException(503, str(e))
+
+
+@app.post("/cases/{case_id}/investigate")
+def investigate_case(case_id: str, llm=Depends(get_llm)) -> Report:
+    """Sends the detective team to find the cause. Takes a few minutes on a free model plan."""
+    try:
+        return investigate(case_id, llm)
     except KeyError:
         raise HTTPException(404, f"No case called {case_id}")
     except LLMError as e:

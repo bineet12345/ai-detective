@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     llm_base_url: str = "https://api.groq.com/openai/v1"
     llm_model: str = "openai/gpt-oss-120b"
     llm_requests_per_minute: int = 10
+    llm_tokens_per_minute: int = 8000
 
 
 settings = Settings()
