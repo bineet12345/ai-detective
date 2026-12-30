@@ -7,10 +7,11 @@ import pytest
 from app.agent.evidence import Evidence, unverified_numbers
 from app.agent.first_look import first_look
 from app.agent.llm import Reply
+from app.agent.solo import investigate_alone
 from app.agent.team import MAX_IDEAS, investigate
 from app.db import admin_connection
 from app.metrics import compare
-from evals.run_phase3 import MUST_MENTION, is_correct
+from evals.marking import KEY, points
 
 
 def cases():
@@ -46,7 +47,7 @@ class ScriptedTeam:
     def complete(self, messages, json_mode=False, effort="low"):
         system, user = messages[0]["content"], messages[-1]["content"]
         role = next(r for r, start in (("planner", "You plan"), ("investigator", "You investigate"),
-                                       ("skeptic", "You are the skeptic"), ("reporter", "You write the final")) if system.startswith(start))
+                                       ("skeptic", "You are the skeptic"), ("reporter", "You write the final"), ("investigator", "You are a data analyst")) if system.startswith(start))
         with self.lock:
             self.seen.append((role, messages))
             script = self.replies[role]
@@ -75,7 +76,7 @@ def test_first_look_uses_the_official_revenue(case):
 def test_team_solves_a_case():
     steps, llm = [], ScriptedTeam()
     r = investigate("case_04", llm, lambda agent, change: steps.append(agent))
-    assert r.solved and is_correct(r) and r.llm_calls == 5 and r.tokens == 50
+    assert r.solved and points(r) == 2 and r.llm_calls == 5 and r.tokens == 50
     assert steps == ["first_look", "planner", "investigator", "investigator", "skeptic", "reporter"]
     assert {e.id for e in r.evidence} == {"F1", "F2", "F3", "H1.1", "H2.1"}
     android = next(e for e in r.evidence if e.id == "H1.1").rows[0]
@@ -160,36 +161,73 @@ def test_changes_between_before_and_after_can_be_verified():
     assert unverified_numbers("It fell 31%.", [e], []) == ["31"]
 
 
-def test_marking_accepts_the_real_causes_and_rejects_the_others():
+def marked(case_id, cause, solved=True):
+    base = investigate("case_04", ScriptedTeam())
+    return points(base.model_copy(update={"case_id": case_id, "cause": cause, "solved": solved}))
+
+
+def test_marking_gives_full_points_only_to_the_right_cause():
     with admin_connection() as conn:
         answers = conn.execute("SELECT case_id, cause FROM answer_key.answers").fetchall()
     base = investigate("case_04", ScriptedTeam())
     for a in answers:
-        right = [case for case in MUST_MENTION if is_correct(base.model_copy(update={"case_id": case, "cause": a["cause"]}))]
-        assert right == [a["case_id"]]
+        marks = {case: points(base.model_copy(update={"case_id": case, "cause": a["cause"]})) for case in KEY}
+        full = {case for case, mark in marks.items() if mark == 2}
+        assert a["case_id"] in full
+        assert full == ({a["case_id"]} if KEY[a["case_id"]] else {"case_11", "case_12"})
 
 
-def test_marking_accepts_a_real_report_that_names_the_warehouse():
-    """A real answer from gpt-oss-120b: right event and place, without the word Electronics."""
-    base = investigate("case_04", ScriptedTeam())
-    text = "Stockouts at the Bhubaneswar warehouse for ten key products began on 2026-04-16, eliminating their sales."
-    assert is_correct(base.model_copy(update={"case_id": "case_01", "cause": text}))
-    assert not is_correct(base.model_copy(update={"case_id": "case_01", "cause": "Display ad spend was cut in Odisha."}))
+def test_marking_partial_and_wrong():
+    # A real answer from gpt-oss-120b: right event and place, but it never says Electronics
+    assert marked("case_01", "Stockouts at the Bhubaneswar warehouse for ten key products began on 2026-04-16.") == 1
+    assert marked("case_01", "Display ad spend was cut in Odisha.") == 0
+    assert marked("case_04", "Payments started to fail.") == 0  # no detail at all
+    assert marked("case_04", "UPI payments on Android failed.", solved=False) == 0
 
 
-def test_eval_marks_saved_reports_again_and_continues(monkeypatch, tmp_path, capsys):
-    import evals.run_phase3 as run
+def test_marking_false_alarms():
+    assert marked("case_11", "There was no real drop: net revenue barely changed.") == 2
+    assert marked("case_11", "No cause was proven.", solved=False) == 2
+    assert marked("case_11", "Display ad spend was cut by 60%.") == 0
+    assert marked("case_04", "There was no real drop.") == 0
+
+
+# ---------- the single-agent baseline ----------
+def test_solo_agent_uses_the_same_rules():
+    report = {"solved": True, "cause": "UPI payments on Android failed.", "confidence": "high",
+              "claims": [{"text": "Failures rose.", "evidence": ["S1.1"]}, {"text": "Trust me.", "evidence": ["H1.1"]}]}
+    llm = ScriptedTeam(reporter=[report])
+    r = investigate_alone("case_04", llm)
+    assert r.system == "solo" and points(r) == 2 and r.dropped_claims == 1
+    assert (llm.count("planner"), llm.count("skeptic"), llm.count("investigator")) == (0, 0, 1)
+
+
+# ---------- the runner and the comparison ----------
+def test_runner_keeps_old_results_and_compares(monkeypatch, tmp_path, capsys):
+    import evals.report as report_module
+    import evals.run as run
     from app.agent.llm import FormatError
-    monkeypatch.setattr(run, "RESULTS", tmp_path)
+    for module in (run, report_module):
+        monkeypatch.setattr(module, "RESULTS", tmp_path)
+    monkeypatch.setattr(report_module, "OUTPUT", tmp_path / "RESULTS.md")
     monkeypatch.setattr(run, "LLM", lambda: None)
-    monkeypatch.setattr("sys.argv", ["run_phase3"])
-    good = investigate("case_04", ScriptedTeam())
-    saved = {"correct": False, **good.model_dump(mode="json")}
-    (tmp_path / "phase3_openai-gpt-oss-120b.json").write_text(json.dumps({"case_04": saved}))
+    old = investigate("case_04", ScriptedTeam()).model_dump(mode="json")
+    for new_field in ("system", "seconds"):  # a report saved by the Phase 3 code
+        old.pop(new_field)
+    (tmp_path / "phase3_openai-gpt-oss-120b.json").write_text(json.dumps({"case_04": {"correct": False, **old}}))
 
-    def broken(case_id, llm):
-        raise FormatError("bad JSON")
-    monkeypatch.setattr(run, "investigate", broken)
+    def replace(case_id, llm):
+        if case_id == "case_11":
+            raise FormatError("bad JSON")
+        return investigate("case_04", ScriptedTeam()).model_copy(update={"case_id": case_id})
+    monkeypatch.setattr(run, "investigate", replace)
+    monkeypatch.setattr(run, "investigate_alone", replace)
+    monkeypatch.setattr("sys.argv", ["run"])
     run.main()
     out = capsys.readouterr().out
-    assert out.count("SKIPPED") == 9 and "Correct cause     1/1" in out
+    assert "1 saved, 15 to run" in out and "case_11 SKIPPED" in out and "15/16" in out
+    monkeypatch.setattr("sys.argv", ["run", "--solo", "--only", "case_04"])
+    run.main()
+    assert "team, gpt-oss-120b" in capsys.readouterr().out
+    text = (tmp_path / "RESULTS.md").read_text()
+    assert "solo, gpt-oss-120b" in text and "case_12 (no real drop)" in text

@@ -2,11 +2,13 @@
 
 python -m app.investigate case_04            shows the work and the report
 python -m app.investigate case_04 --queries  also prints the SQL behind each piece of evidence
+python -m app.investigate case_04 --solo     uses one agent instead of the team
 """
 import argparse
 import sys
 
 from .agent.llm import LLM, LLMError
+from .agent.solo import investigate_alone
 from .agent.team import Report, investigate
 
 
@@ -50,13 +52,14 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("case_id")
     parser.add_argument("--queries", action="store_true")
+    parser.add_argument("--solo", action="store_true")
     args = parser.parse_args()
     try:
-        report = investigate(args.case_id, LLM(), show_step)
+        report = (investigate_alone if args.solo else investigate)(args.case_id, LLM(), show_step)
     except LLMError as e:
         sys.exit(f"\n{e}")
     except KeyError:
-        sys.exit(f"No case called {args.case_id}. Use case_01 to case_10.")
+        sys.exit(f"No case called {args.case_id}. Use case_01 to case_16.")
     show_report(report)
     if args.queries:
         for e in report.evidence:

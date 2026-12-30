@@ -216,8 +216,9 @@ def generate(case: Case) -> GeneratedCase:
     transit = rng.integers(2, 7, n)  # promised in 5 days, so about 1 in 5 is slightly late
     for i, e in effects:
         if e.kind == "payment_failure":
-            hit = active(e) & (payment == PAYMENTS.index(e.params["method"])) \
-                & (platform == PLATFORMS.index(e.params["platform"]))
+            hit = active(e) & (payment == PAYMENTS.index(e.params["method"]))
+            if e.params["platform"]:
+                hit &= platform == PLATFORMS.index(e.params["platform"])
             extra = hit & ~failed & (rng.random(n) < e.params["rate"])
             failed |= extra
             lost[i] += float(order_value[extra & placed & order_in_window].sum())

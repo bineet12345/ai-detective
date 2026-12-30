@@ -33,5 +33,12 @@ services:
       # Code edits in VS Code reach the container without a rebuild
       - ./backend:/code
 
+  web:
+    build: ./frontend
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:3000:3000"
+
 volumes:
   pgdata:

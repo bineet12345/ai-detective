@@ -14,8 +14,8 @@ def pair(request):
 
 def test_real_cause_costs_far_more_than_distractors(pair):
     case, data = pair
-    if case.cause_type == "seasonal_normalisation":
-        pytest.skip("a sale ending removes no orders")
+    if case.cause_type in ("seasonal_normalisation", "no_problem"):
+        pytest.skip("nothing removed orders in this case")
     cause = sum(l for e, l in zip(case.effects, data.lost_revenue) if e.role == "cause")
     noise = sum(l for e, l in zip(case.effects, data.lost_revenue) if e.role == "distractor")
     assert noise < 0.2 * cause

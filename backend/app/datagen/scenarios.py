@@ -1,4 +1,7 @@
-"""The 10 cases, i.e. the answer key in code form.
+"""The 16 cases, i.e. the answer key in code form.
+
+Cases 1-10 were used while building the agents. Cases 11-16 were added afterwards as
+a fresh test, and two of them have no real problem at all.
 
 Each case has effects:
   role="cause"      - the real reason revenue moved
@@ -171,5 +174,63 @@ CASES: list[Case] = [
         ),
         "calendar_events shows the sale ending; revenue after it matches the weeks before the sale",
     ),
+    # ---------- fresh cases ----------
+    Case(
+        "case_11", "Revenue has dropped badly since late March. What is going on?", 85, "no_problem",
+        (
+            Effect("nothing", 85, {}, "Nothing is wrong. Revenue did not really drop; it stayed within its normal range"),
+            _display_cut(84), _harmless_release(86, "ios"),
+        ),
+        "Net revenue before and after is almost the same; the question is based on a false claim",
+    ),
+    Case(
+        "case_12", "Why did our sales collapse at the start of June?", 151, "no_problem",
+        (
+            Effect("nothing", 151, {}, "Nothing is wrong. Revenue did not really drop; it stayed within its normal range"),
+            _small_price_rise(150, 40), _minor_stockout(152, 10, 3), _harmless_release(151, "android"),
+        ),
+        "Net revenue before and after is almost the same; the question is based on a false claim",
+        seed=2001,  # chosen so random variation does not hide the pattern
+    ),
+    Case(
+        "case_13", "Revenue from customers in Maharashtra has fallen since mid-May. Why?", 134, "stockout",
+        (
+            Effect("stockout", 134, {"category": "Fashion", "warehouse_id": 3},
+                   "All Fashion products ran out of stock at the Mumbai warehouse, which serves Maharashtra and Gujarat",
+                   end_day=170),
+            _harmless_release(133, "ios"), _small_price_rise(135, 50),
+        ),
+        "inventory_daily shows 0 units for Fashion at warehouse 3; other categories and warehouses are normal",
+        scope={"state": "Maharashtra"},
+    ),
+    Case(
+        "case_14", "What pulled revenue down from the last week of April?", 113, "payment_failure",
+        (
+            Effect("payment_failure", 113, {"method": "netbanking", "platform": None, "rate": 0.90},
+                   "Netbanking payments started failing about 90% of the time on every platform"),
+            _display_cut(112), _harmless_release(112, "android"),
+        ),
+        "orders with status payment_failed jump for netbanking on all platforms; other methods are normal",
+        seed=2001,  # chosen so random variation does not hide the pattern
+    ),
+    Case(
+        "case_15", "Revenue has been weaker since around 10 May. What is the reason?", 129, "checkout_bug",
+        (
+            Effect("app_release", 129, {"platform": "android", "version": "6.2.0", "kill": 0.45,
+                                        "notes": "New layout for the order summary page"},
+                   "Android release 6.2.0 damaged checkout, so many Android checkouts never became orders"),
+            _minor_stockout(128, 30, 1), _display_cut(130),
+        ),
+        "web_funnel_daily: Android orders_placed per checkout_started falls after release 6.2.0; web and iOS are steady",
+    ),
+    Case(
+        "case_16", "Sales have been slower since the middle of April. Why?", 104, "marketing_cut",
+        (
+            Effect("marketing_cut", 104, {"channel": "social", "cut": 0.95},
+                   "Social media ad spend was cut 95%, so visits and orders from social collapsed"),
+            _small_price_rise(105, 60), _minor_stockout(103, 20, 4),
+        ),
+        "marketing_daily spend and web_funnel_daily sessions fall for social only; conversion is unchanged",
+    ),
 ]
-CASES = [Case(**{**c.__dict__, "seed": 1000 + i}) for i, c in enumerate(CASES, start=1)]
+CASES = [Case(**{**c.__dict__, "seed": c.seed or 1000 + i}) for i, c in enumerate(CASES, start=1)]

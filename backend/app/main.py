@@ -1,18 +1,27 @@
-"""The API: browse the cases and ask questions. It never exposes the answer key."""
+"""The API behind the web page: cases, questions and investigations.
+
+The agents never see the answer key. Only /answer reads it, so a person can check
+the team's work afterwards.
+"""
+import json
+import queue
+import threading
 from functools import lru_cache
 
 from fastapi import Depends, FastAPI, HTTPException
-from fastapi.responses import RedirectResponse
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import RedirectResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from .agent.analyst import Answer, ask
 from .agent.llm import LLM, LLMError
 from .agent.team import Report, investigate
-from .db import readonly_connection
+from .db import admin_connection, readonly_connection
 from .metrics import compare, daily_revenue
+from .saved import has_report, load_report, save_report
 
-app = FastAPI(title="AI Detective", version="0.3.0",
-              description="Why did sales drop? Phase 3: a team of agents finds the cause.")
+app = FastAPI(title="AI Detective", version="0.5.0",
+              description="Why did sales drop? A team of agents finds the cause.")
 
 
 def find_case(conn, case_id: str) -> dict:
@@ -36,8 +45,15 @@ def health():
 
 @app.get("/cases")
 def list_cases():
+    return [{**case, "has_report": has_report(case["case_id"])} for case in cases_with_change()]
+
+
+@lru_cache
+def cases_with_change() -> list[dict]:
+    """Worked out once, because the data never changes while the app runs."""
     with readonly_connection() as conn:
-        return conn.execute("SELECT * FROM catalog.cases ORDER BY case_id").fetchall()
+        cases = conn.execute("SELECT * FROM catalog.cases ORDER BY case_id").fetchall()
+        return [{**case, "net_revenue": compare(conn, case)} for case in cases]
 
 
 @app.get("/cases/{case_id}")
@@ -103,12 +119,66 @@ def ask_question(case_id: str, body: Question, llm=Depends(get_llm)) -> Answer:
         raise HTTPException(503, str(e))
 
 
+class Start(BaseModel):
+    suggestion: str | None = Field(None, max_length=300, description="A cause you want the team to check")
+
+
+running = threading.Lock()  # one investigation at a time, to protect the model limit
+
+
 @app.post("/cases/{case_id}/investigate")
-def investigate_case(case_id: str, llm=Depends(get_llm)) -> Report:
-    """Sends the detective team to find the cause. Takes a few minutes on a free model plan."""
-    try:
-        return investigate(case_id, llm)
-    except KeyError:
+def investigate_case(case_id: str, body: Start | None = None, llm=Depends(get_llm)) -> StreamingResponse:
+    """Runs the team and streams each step as it happens (server-sent events)."""
+    with readonly_connection() as conn:
+        find_case(conn, case_id)
+    if not running.acquire(blocking=False):
+        raise HTTPException(409, "Another investigation is running. Wait for it to finish.")
+    events: queue.Queue = queue.Queue()
+    suggestion = (body.suggestion or "").strip() if body else ""
+
+    def work():
+        try:
+            report = investigate(case_id, llm, lambda agent, change: events.put(("step", {"agent": agent, **jsonable_encoder(change)})),
+                                 suggestion=suggestion or None)
+            save_report(report)
+            events.put(("done", {}))
+        except LLMError as e:
+            events.put(("failed", {"message": str(e)}))
+        except Exception as e:  # tell the page, instead of leaving it waiting forever
+            events.put(("failed", {"message": f"The investigation stopped: {type(e).__name__}"}))
+            raise
+        finally:
+            running.release()
+
+    def stream():
+        while True:
+            try:
+                name, data = events.get(timeout=10)
+            except queue.Empty:
+                yield ": still working\n\n"  # keeps the connection open while waiting for the model
+                continue
+            yield f"event: {name}\ndata: {json.dumps(data)}\n\n"
+            if name != "step":
+                return
+
+    threading.Thread(target=work, daemon=True).start()
+    return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/cases/{case_id}/report")
+def saved_report(case_id: str) -> Report:
+    """The latest saved investigation. Free to replay: it does not call the model."""
+    report = load_report(case_id)
+    if report is None:
+        raise HTTPException(404, "This case has not been investigated yet.")
+    return report
+
+
+@app.get("/cases/{case_id}/answer")
+def real_answer(case_id: str):
+    """The planted cause, for a person who wants to check the team's work."""
+    with admin_connection() as conn:
+        answer = conn.execute("SELECT cause, effects FROM answer_key.answers WHERE case_id = %s", [case_id]).fetchone()
+    if answer is None:
         raise HTTPException(404, f"No case called {case_id}")
-    except LLMError as e:
-        raise HTTPException(503, str(e))
+    return {"cause": answer["cause"], "distractors": [e["description"] for e in answer["effects"] if e["role"] == "distractor"]}

@@ -2,8 +2,8 @@
 
 Ask why a business number moved. AI agents compete to explain it, and every claim links to the query behind it.
 
-**Status: Phase 3 of 8.** A team of agents suggests causes, tests them with SQL, attacks weak ideas and writes a report.
-Stricter tests come in Phase 4.
+**Status: Phase 5 of 8.** A team of agents suggests causes, tests them with SQL, attacks weak ideas and writes a report.
+It is compared with a single agent on 16 cases with known answers.
 
 ## Run it
 
@@ -16,7 +16,7 @@ docker compose up --build
 
 Put your model key in `.env` as `LLM_API_KEY` before you start. A free Groq key works.
 
-The first start creates about 1.5 million rows. When you see `Application startup complete`, open http://localhost:8000.
+The first start creates about 2.4 million rows. When you see `Application startup complete`, open the web page at http://localhost:3000. The API is at http://localhost:8000.
 
 ## Useful commands
 
@@ -25,7 +25,9 @@ Run these in a second terminal while the app is running.
 | Task | Command |
 |---|---|
 | Investigate a case | `docker compose exec api python -m app.investigate case_04` |
-| Mark all 10 cases | `docker compose exec api python -m evals.run_phase3` |
+| Test the team on all cases | `docker compose exec api python -m evals.run` |
+| Test the single-agent baseline | `docker compose exec api python -m evals.run --solo` |
+| Compare the results | `docker compose exec api python -m evals.report` |
 | Ask a simple question | `docker compose exec api python -m app.ask case_01 "How many orders were completed in March 2026?"` |
 | Run the 20-question test | `docker compose exec api python -m evals.run_phase2` |
 | Run the tests | `docker compose exec api pytest` |
@@ -38,21 +40,33 @@ Run these in a second terminal while the app is running.
 
 ## How it works
 
-There are 10 cases. Each is 180 days of a synthetic Indian online store in its own PostgreSQL schema (`case_01` to `case_10`).
-Each has one planted cause and two distractors: real changes that look suspicious but barely matter.
+There are 16 cases. Each is 180 days of a synthetic Indian online store in its own PostgreSQL schema (`case_01` to `case_16`).
+Most have one planted cause and two distractors: real changes that look suspicious but barely matter.
+In cases 11 and 12 nothing is wrong, so a good investigator must say so.
 
 The generator first creates the orders customers would have placed. Each effect then removes or changes some of them,
 so the answer key holds the true cost of every effect.
 
 | File | What it does |
 |---|---|
-| `backend/app/datagen/scenarios.py` | The 10 cases and their causes |
+| `backend/app/datagen/scenarios.py` | The 16 cases and their causes |
 | `backend/app/datagen/generator.py` | Simulates the store |
 | `backend/app/schema.sql` | Tables, with descriptions the agents will read |
 | `backend/app/seed.py` | Loads the data and creates the read-only user |
 | `backend/app/metrics.py` | The single definition of net revenue |
 | `backend/app/main.py` | API |
 | `backend/tests/` | Checks that each cause is visible and agents cannot cheat |
+
+## The web page
+
+Built with Next.js and TypeScript, in `frontend/`.
+
+- Watch the agents work live, or replay a saved investigation without using the model.
+- Click any evidence tag to see the numbers and the exact SQL behind it.
+- Suggest your own cause, and the team tests it like any other.
+- Check the real cause afterwards, and ask follow-up questions.
+
+FastAPI streams each agent's step to the browser with server-sent events.
 
 ## How the detective team works
 
@@ -72,6 +86,15 @@ first look -> planner -> investigators (parallel) -> skeptic -> reporter
 
 Code enforces the rules: claims without real evidence are removed, numbers that are not in the cited evidence
 are flagged, and investigators stop after 12 model calls. The team is in `backend/app/agent/team.py`.
+
+## How it is tested
+
+- **Marking** (`backend/evals/marking.py`): *exact* means the right event with every detail, *partial* means some details are missing.
+- **Fresh cases:** 11 to 16 were added after the agents were built.
+- **False alarms:** two cases have no real drop. Inventing a cause scores zero.
+- **Baseline** (`backend/app/agent/solo.py`): one agent with the same model, tables, safety and reporting rules.
+
+Results are saved in `backend/evals/RESULTS.md`. The cases are synthetic, so real company data would be harder.
 
 ## How the question agent works
 

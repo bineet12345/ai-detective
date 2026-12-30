@@ -17,7 +17,7 @@ def main() -> None:
     except LLMError as e:
         sys.exit(str(e))
     except KeyError:
-        sys.exit(f"No case called {sys.argv[1]}. Use case_01 to case_10.")
+        sys.exit(f"No case called {sys.argv[1]}. Use case_01 to case_16.")
     print(f"\nTables given to the model: {', '.join(a.tables_given)}")
     for i, step in enumerate(a.steps, start=1):
         print(f"\nAttempt {i}\n{step.sql}")

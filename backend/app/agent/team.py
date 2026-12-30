@@ -38,6 +38,7 @@ class Idea(BaseModel):
 
 class Hypothesis(Idea):
     id: str
+    from_user: bool = False
 
 
 class Plan(BaseModel):
@@ -91,10 +92,14 @@ class Report(Draft):
     rounds: int = 1
     llm_calls: int = 0
     tokens: int = 0
+    seconds: float = 0  # time the model spent, without waiting for limits
+    system: Literal["team", "solo"] = "team"
+    main_cause: str | None = None  # the hypothesis the skeptic accepted
 
 
 class State(TypedDict, total=False):
     case: dict
+    suggestion: str | None  # a cause the user wants checked
     hypotheses: Annotated[list[Hypothesis], add]  # "add" lets parallel agents append safely
     evidence: Annotated[list[Evidence], add]
     pending: list[Hypothesis]
@@ -137,6 +142,8 @@ Reply with JSON only: {{"queries": [{{"purpose": "...", "sql": "..."}}]}}"""
 
 SKEPTIC = """You are the skeptic. Others suggested causes for a revenue change and collected evidence. Attack each idea and accept only what the evidence proves.
 
+First check the question itself. If net revenue barely changed, there was no real drop: set main_cause to null and ask for nothing more.
+
 For each hypothesis ask:
 1. Did it really happen, according to the numbers? If the query failed or does not test the claim, the verdict is "unclear".
 2. Did it start when revenue changed?
@@ -151,7 +158,7 @@ Reply with JSON only: {{"verdicts": [{{"id": "H1", "verdict": "supported|rejecte
 
 REPORTER = """You write the final report for a business reader. Use only the evidence and the skeptic's verdicts.
 
-- cause: one plain sentence that says what changed, where (product, place, platform or channel) and how it lowered revenue. Be specific: if the affected products share a category or brand, name it. Set solved to false if no cause was proven, and say so.
+- cause: one plain sentence that says what changed, where (product, place, platform or channel) and how it lowered revenue. Name the exact product group, place, platform, channel, payment method or customer group. Be specific: if the affected products share a category or brand, name it. If net revenue barely changed, set solved to true and say plainly that there was no real drop. If there was a drop but no cause was proven, set solved to false and say so.
 - claims: 2 to 4 short facts that prove the cause. Each must list the ids of the evidence it comes from, such as ["H2.1"].
 - ruled_out: other suspects and why they are not the main cause, with evidence ids.
 - Copy numbers exactly from the cited evidence. Do not calculate new ones. Do not write lakh, crore or million.
@@ -178,6 +185,81 @@ def file_of(hypotheses: list[Hypothesis], evidence: list[Evidence]) -> str:
     return "\n\n".join(parts)
 
 
+def collect_evidence(case: dict, llm: BudgetedLLM, messages: list[dict], prefix: str, limit: int, essential=False) -> list[Evidence]:
+    """Asks for queries, runs them safely, and allows one repair of those that failed."""
+    allowed = {t.name for t in load_tables(case["case_id"])}
+    done: list[Evidence] = []
+    try:
+        queries = ask_for(Queries, llm, messages, essential=essential).queries[:limit]
+        for attempt in (1, 2):
+            failed = []
+            for q in queries:
+                e = Evidence(id=f"{prefix}.{len(done) + 1}", purpose=q.purpose, sql=q.sql)
+                try:
+                    r = run_sql(q.sql, case["case_id"], allowed)
+                    e.columns, e.rows, e.truncated = r.columns, r.rows[:40], r.truncated or len(r.rows) > 40
+                except (SQLRejected, psycopg.Error) as error:
+                    e.error = explain_error(error)
+                    if attempt == 1:
+                        failed.append(e)
+                        continue
+                done.append(e)
+            if not failed:
+                break
+            problems = "\n\n".join(f"{e.sql}\nERROR: {e.error}" for e in failed)
+            try:
+                queries = ask_for(Queries, llm, messages + [
+                    {"role": "user", "content": f"These queries failed. Send corrected versions only, in the same JSON format.\n\n{problems}"}], essential=essential).queries[:len(failed)]
+            except (BudgetExceeded, FormatError):
+                done += [e.model_copy(update={"id": f"{prefix}.{len(done) + i}"}) for i, e in enumerate(failed, start=1)]
+                raise
+    except (BudgetExceeded, FormatError) as error:
+        if not done:
+            done.append(Evidence(id=f"{prefix}.1", purpose="Not tested", sql="", error=str(error)))
+    return done
+
+
+def write_report(case: dict, llm: BudgetedLLM, case_file: str, evidence: list[Evidence], **extra) -> Report:
+    """Writes the report and enforces the rules: every claim needs evidence, every number must be in it."""
+    by_id = {e.id: e for e in evidence if not e.error}
+    messages = [{"role": "system", "content": REPORTER}, {"role": "user", "content": f"{briefing(case)}\n\n{case_file}"}]
+    known_dates = [briefing(case)]
+
+    def problems(draft: Draft) -> list[str]:
+        found = []
+        for c in draft.claims + draft.ruled_out:
+            c.evidence = [i for i in c.evidence if i in by_id]
+            c.unverified_numbers = unverified_numbers(c.text, [by_id[i] for i in c.evidence], known_dates)
+            if not c.evidence:
+                found.append(f'"{c.text}" has no valid evidence id.')
+            elif c.unverified_numbers:
+                found.append(f'"{c.text}" uses {", ".join(c.unverified_numbers)}, which is not in {", ".join(c.evidence)}.')
+        if wrong := cause_numbers(draft):
+            found.append(f"The cause uses {', '.join(wrong)}, which is not in any evidence.")
+        return found
+
+    def cause_numbers(draft: Draft) -> list[str]:
+        return unverified_numbers(draft.cause, list(by_id.values()), known_dates)
+
+    draft = ask_for(Draft, llm, messages, essential=True)
+    issues = problems(draft)
+    if issues:  # one chance to correct the report
+        try:
+            draft = ask_for(Draft, llm, messages + [
+                {"role": "assistant", "content": draft.model_dump_json()},
+                {"role": "user", "content": "Fix these problems and send the full JSON again:\n- " + "\n- ".join(issues)}], essential=True)
+            problems(draft)
+        except FormatError:
+            pass  # keep the first draft, with its warnings
+    # The rule: no evidence, no claim
+    claims, ruled_out = [c for c in draft.claims if c.evidence], [c for c in draft.ruled_out if c.evidence]
+    dropped = len(draft.claims) + len(draft.ruled_out) - len(claims) - len(ruled_out)
+    fields = draft.model_dump() | {"claims": claims, "ruled_out": ruled_out, "solved": draft.solved and bool(claims)}
+    return Report(**fields, case_id=case["case_id"], question=case["question"], dropped_claims=dropped,
+                  unverified_in_cause=cause_numbers(draft),
+                  evidence=evidence, llm_calls=llm.calls, tokens=llm.tokens, seconds=round(llm.seconds, 1), **extra)
+
+
 def build_team(llm: BudgetedLLM):
     def chat(system: str, user: str) -> list[dict]:
         return [{"role": "system", "content": system}, {"role": "user", "content": user}]
@@ -190,7 +272,12 @@ def build_team(llm: BudgetedLLM):
         tables = "\n".join(t.text for t in load_tables(case["case_id"]))
         plan = ask_for(Plan, llm, chat(PLANNER.format(n=MAX_IDEAS, tables=tables),
                                        briefing(case) + "\n\n" + file_of([], state["evidence"])), essential=True)
-        new = [Hypothesis(id=f"H{i}", **idea.model_dump()) for i, idea in enumerate(plan.ideas[:MAX_IDEAS], start=1)]
+        suggestion = state.get("suggestion")
+        ideas = plan.ideas[:MAX_IDEAS - 1 if suggestion else MAX_IDEAS]
+        new = [Hypothesis(id=f"H{i}", **idea.model_dump()) for i, idea in enumerate(ideas, start=1)]
+        if suggestion:  # the user's idea is tested as hard as any other
+            new.append(Hypothesis(id=f"H{len(new) + 1}", claim=suggestion, from_user=True,
+                                  test="Check whether this happened when revenue changed, and whether it is big enough. Compare with an unaffected group."))
         return {"hypotheses": new, "pending": new}
 
     def investigator(task: InvestigatorInput) -> dict:
@@ -203,35 +290,7 @@ def build_team(llm: BudgetedLLM):
         chosen = tuple(t for t in tables if t.name in wanted | {"orders"}) if wanted else found.tables
         messages = chat(INVESTIGATOR.format(rules=SQL_RULES, context=describe(Context(chosen, found.terms))),
                         f"{briefing(case)}\n\nPossible cause: {h.claim}\nTest: {h.test}")
-        done: list[Evidence] = []
-        try:
-            queries = ask_for(Queries, llm, messages).queries[:2]
-            for attempt in (1, 2):
-                failed = []
-                for q in queries:
-                    e = Evidence(id=f"{h.id}.{len(done) + 1}", purpose=q.purpose, sql=q.sql)
-                    try:
-                        r = run_sql(q.sql, case["case_id"], allowed)
-                        e.columns, e.rows, e.truncated = r.columns, r.rows[:40], r.truncated or len(r.rows) > 40
-                    except (SQLRejected, psycopg.Error) as error:
-                        e.error = explain_error(error)
-                        if attempt == 1:
-                            failed.append(e)
-                            continue
-                    done.append(e)
-                if not failed:
-                    break
-                problems = "\n\n".join(f"{e.sql}\nERROR: {e.error}" for e in failed)
-                try:
-                    queries = ask_for(Queries, llm, messages + [
-                        {"role": "user", "content": f"These queries failed. Send corrected versions only, in the same JSON format.\n\n{problems}"}]).queries[:len(failed)]
-                except (BudgetExceeded, FormatError):
-                    done += [e.model_copy(update={"id": f"{h.id}.{len(done) + i}"}) for i, e in enumerate(failed, start=1)]
-                    raise
-        except (BudgetExceeded, FormatError) as error:
-            if not done:
-                done.append(Evidence(id=f"{h.id}.1", purpose="Not tested", sql="", error=str(error)))
-        return {"evidence": done}
+        return {"evidence": collect_evidence(case, llm, messages, h.id, limit=2)}
 
     def skeptic(state: State) -> dict:
         case, hypotheses, evidence = state["case"], state["hypotheses"], state["evidence"]
@@ -251,47 +310,12 @@ def build_team(llm: BudgetedLLM):
         return update
 
     def reporter(state: State) -> dict:
-        case, review = state["case"], state["review"]
-        by_id = {e.id: e for e in state["evidence"] if not e.error}
+        review = state["review"]
         verdicts = "\n".join(f"{v.id}: {v.verdict}. {v.reason}" for v in review.verdicts)
-        messages = chat(REPORTER, f"{briefing(case)}\n\n{file_of(state['hypotheses'], state['evidence'])}\n\n"
-                                  f"SKEPTIC\n{verdicts}\nMain cause: {review.main_cause or 'none proven'}")
-        known_dates = [briefing(case)]
-
-        def problems(draft: Draft) -> list[str]:
-            found = []
-            for c in draft.claims + draft.ruled_out:
-                c.evidence = [i for i in c.evidence if i in by_id]
-                c.unverified_numbers = unverified_numbers(c.text, [by_id[i] for i in c.evidence], known_dates)
-                if not c.evidence:
-                    found.append(f'"{c.text}" has no valid evidence id.')
-                elif c.unverified_numbers:
-                    found.append(f'"{c.text}" uses {", ".join(c.unverified_numbers)}, which is not in {", ".join(c.evidence)}.')
-            if wrong := cause_numbers(draft):
-                found.append(f"The cause uses {', '.join(wrong)}, which is not in any evidence.")
-            return found
-
-        def cause_numbers(draft: Draft) -> list[str]:
-            return unverified_numbers(draft.cause, list(by_id.values()), known_dates)
-
-        draft = ask_for(Draft, llm, messages, essential=True)
-        issues = problems(draft)
-        if issues:  # one chance to correct the report
-            try:
-                draft = ask_for(Draft, llm, messages + [
-                    {"role": "assistant", "content": draft.model_dump_json(exclude={"claims": {"__all__": {"unverified_numbers"}}, "ruled_out": {"__all__": {"unverified_numbers"}}})},
-                    {"role": "user", "content": "Fix these problems and send the full JSON again:\n- " + "\n- ".join(issues)}], essential=True)
-                problems(draft)
-            except FormatError:
-                pass  # keep the first draft, with its warnings
-        # The rule: no evidence, no claim
-        claims, ruled_out = [c for c in draft.claims if c.evidence], [c for c in draft.ruled_out if c.evidence]
-        dropped = len(draft.claims) + len(draft.ruled_out) - len(claims) - len(ruled_out)
-        fields = draft.model_dump() | {"claims": claims, "ruled_out": ruled_out, "solved": draft.solved and bool(claims)}
-        return {"report": Report(**fields, case_id=case["case_id"], question=case["question"], dropped_claims=dropped,
-                                 unverified_in_cause=cause_numbers(draft),
-                                 hypotheses=state["hypotheses"], verdicts=review.verdicts, evidence=state["evidence"],
-                                 rounds=state["round"], llm_calls=llm.calls, tokens=llm.tokens)}
+        case_file = (f"{file_of(state['hypotheses'], state['evidence'])}\n\n"
+                     f"SKEPTIC\n{verdicts}\nMain cause: {review.main_cause or 'none proven'}")
+        return {"report": write_report(state["case"], llm, case_file, state["evidence"], hypotheses=state["hypotheses"],
+                                       verdicts=review.verdicts, rounds=state["round"], main_cause=review.main_cause)}
 
     def assign(state: State):
         """One investigator per open hypothesis, all at the same time."""
@@ -312,14 +336,19 @@ def build_team(llm: BudgetedLLM):
     return graph.compile()
 
 
-def investigate(case_id: str, llm, on_step=lambda agent, update: None) -> Report:
-    """Runs the whole team on one case. on_step is called after each agent finishes."""
+def get_case(case_id: str) -> dict:
     with readonly_connection() as conn:
         case = conn.execute("SELECT * FROM catalog.cases WHERE case_id = %s", [case_id]).fetchone()
     if case is None:
         raise KeyError(case_id)
+    return case
+
+
+def investigate(case_id: str, llm, on_step=lambda agent, update: None, suggestion: str | None = None) -> Report:
+    """Runs the whole team on one case. on_step is called after each agent finishes."""
+    case = get_case(case_id)
     report = None
-    for update in build_team(BudgetedLLM(llm)).stream({"case": case, "hypotheses": [], "evidence": [], "pending": []},
+    for update in build_team(BudgetedLLM(llm)).stream({"case": case, "suggestion": suggestion, "hypotheses": [], "evidence": [], "pending": []},
                                                       stream_mode="updates"):
         for agent, change in update.items():
             on_step(agent, change)

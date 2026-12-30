@@ -117,6 +117,7 @@ class BudgetedLLM:
     def __init__(self, llm, max_calls: int = 12):
         self.llm, self.max_calls = llm, max_calls
         self.calls = self.tokens = 0
+        self.seconds = 0.0
         self.lock = threading.Lock()
 
     def complete(self, messages, json_mode=False, effort="low", essential=False) -> Reply:
@@ -127,6 +128,7 @@ class BudgetedLLM:
         reply = self.llm.complete(messages, json_mode=json_mode, effort=effort)
         with self.lock:
             self.tokens += reply.tokens
+            self.seconds += reply.seconds
         return reply
 
 

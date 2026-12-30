@@ -15,7 +15,7 @@ def conn():
 
 
 def cases():
-    return [f"case_{i:02d}" for i in range(1, 11)]
+    return [f"case_{i:02d}" for i in range(1, 17)]
 
 
 def get_case(conn, case_id):
@@ -23,8 +23,12 @@ def get_case(conn, case_id):
 
 
 @pytest.mark.parametrize("case_id", cases())
-def test_revenue_really_drops(conn, case_id):
-    assert compare(conn, get_case(conn, case_id))["change_pct"] < -8
+def test_revenue_drops_only_when_it_should(conn, case_id):
+    change = compare(conn, get_case(conn, case_id))["change_pct"]
+    if case_id in ("case_11", "case_12"):
+        assert abs(change) < 3, "these cases have no real problem"
+    else:
+        assert change < -8
 
 
 # For each case: (value for the affected part, value for a healthy part).
@@ -49,6 +53,14 @@ CLUES = {
                 "SELECT avg(price) FROM competitor_prices JOIN products p USING (product_id) WHERE week_start {p} AND category<>'Electronics'"),
     "case_09": ("SELECT count(*) FROM orders JOIN customers USING (customer_id) WHERE order_ts::date {p} AND segment='business'",
                 "SELECT count(*) FROM orders JOIN customers USING (customer_id) WHERE order_ts::date {p} AND segment='consumer'"),
+    "case_13": ("SELECT avg(units_on_hand) FROM inventory_daily JOIN products p USING (product_id) WHERE day {p} AND warehouse_id=3 AND category='Fashion'",
+                "SELECT avg(units_on_hand) FROM inventory_daily JOIN products p USING (product_id) WHERE day {p} AND warehouse_id=3 AND category<>'Fashion'"),
+    "case_14": ("SELECT avg((status<>'payment_failed')::int) FROM orders o WHERE order_ts::date {p} AND payment_method='netbanking'",
+                "SELECT avg((status<>'payment_failed')::int) FROM orders o WHERE order_ts::date {p} AND payment_method<>'netbanking'"),
+    "case_15": ("SELECT sum(orders_placed)::float/sum(checkout_started) FROM web_funnel_daily WHERE day {p} AND platform='android'",
+                "SELECT sum(orders_placed)::float/sum(checkout_started) FROM web_funnel_daily WHERE day {p} AND platform<>'android'"),
+    "case_16": ("SELECT sum(spend_inr) FROM marketing_daily WHERE day {p} AND channel='social'",
+                "SELECT sum(spend_inr) FROM marketing_daily WHERE day {p} AND channel='paid_search'"),
 }
 
 
@@ -104,8 +116,8 @@ def test_readonly_user_is_blocked(statement):
 
 def test_api():
     client = TestClient(app)
-    assert client.get("/health").json() == {"status": "ok", "cases": 10}
-    assert len(client.get("/cases").json()) == 10
+    assert client.get("/health").json() == {"status": "ok", "cases": 16}
+    assert len(client.get("/cases").json()) == 16
     assert len(client.get("/cases/case_01/revenue").json()) == 56
     assert len(client.get("/cases/case_01/tables").json()) == 14
     assert client.get("/cases/nope").status_code == 404
