@@ -20,7 +20,7 @@ from app.config import settings
 from .marking import KEY, points
 
 RESULTS = Path(__file__).parent / "results"
-VERSION = "v2"  # raise this when the agents change, so old and new results never mix
+VERSION = "v6"  # raise this when the agents change, so old and new results never mix
 LABEL = {2: "EXACT  ", 1: "PARTIAL", 0: "WRONG  "}
 
 

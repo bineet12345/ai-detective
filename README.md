@@ -2,7 +2,7 @@
 
 Ask why a business number moved. AI agents compete to explain it, and every claim links to the query behind it.
 
-**Status: Phase 5 of 8.** A team of agents suggests causes, tests them with SQL, attacks weak ideas and writes a report.
+**Status: Phase 6 of 8.** A team of agents suggests causes, tests them with SQL, attacks weak ideas and writes a report.
 It is compared with a single agent on 16 cases with known answers.
 
 ## Run it
@@ -98,10 +98,10 @@ first look -> planner -> investigators (parallel) -> skeptic -> reporter
 
 | Agent | Job |
 |---|---|
-| First look (no model) | Measures the drop: totals, weekly trend and where it happened |
+| First look (no model) | Measures the drop: totals, weekly trend, where it happened, and what changed most in every table |
 | Planner | Suggests up to 4 different causes, each with a test |
 | Investigators | Write and run SQL for one cause each, at the same time |
-| Skeptic | Rejects causes that are too small, badly timed or only symptoms. Can ask for one more round |
+| Skeptic | Rejects causes that are too small, badly timed or only symptoms. Can name a cause that others missed, or ask for one more round |
 | Reporter | Names the cause. Every claim must cite a query |
 
 Code enforces the rules: claims without real evidence are removed, numbers that are not in the cited evidence
@@ -119,9 +119,67 @@ are flagged, and investigators stop after 12 model calls. The team is in `backen
 The first version solved some cases but blamed one drop on "a new Android app version". The numbers in the report were
 all correct, yet no query had checked that a release happened, and none had. Checking numbers was not enough.
 Now an event named in the cause needs a query on the matching table, and the skeptic sees which tables were really
-queried instead of which were planned. Results from before and after are kept apart as v1 and v2.
+queried instead of which were planned. 
+
+The second version was more careful, but it accepted "Electronics sales in Odisha fell to zero" as a cause. That is only a
+symptom. The planner had suggested the real reason, an empty warehouse, but the investigator added up the stock of all
+warehouses, which hid the problem, and guessed a warehouse id that does not exist. Now investigators get the full schema and
+the real ids, and a favourite without proof of the event itself goes back for another look.
+
+The third version solved that case, but still missed one where the shop had raised its own Electronics prices. The team tested
+app releases, sales, competitors, stock and ads. Nobody thought of our own prices, although the data was there. Better prompts
+would only have fixed this one case, so version four adds a **change scan**: plain SQL that compares every table before and
+after, and lists the largest changes. It is built from the database schema and names no causes. It also lists misleading
+changes, so the agents still have to judge what matters. The single-agent baseline gets the same scan, to keep the comparison fair.
+
+In version four the scan worked, and one query even showed the answer: average price up 25%, units sold down from 3,101 to 1,218.
+But that query was written to test a different idea, "cheaper new products", so the skeptic rejected the idea and the answer
+with it. In version five the skeptic also reads the evidence on its own, and can name a cause that nobody suggested, as long
+as it cites queries that really returned data.
+
+When version five judged the same evidence again, it blamed a cut in display ads. The cut was real, 85%, but that channel
+explains only 6% of the drop. Size is arithmetic, so it should not be left to a model's judgement. In version six the skeptic must
+say which group its cause touched, and code looks up that group's share of the drop. Below 50%, the answer goes back once and is
+then refused. The same report also had sums that were three times too high, because a query joined several daily tables. The SQL
+rules now forbid that.
+
+Versions two to six were improved using cases 1 to 10 only. Cases 11 to 16 were left for the final test.
+Results of each version are kept apart (v1 to v6).
+
+`python -m evals.rejudge case_02` runs only the skeptic and reporter again on saved evidence. It is a cheap check while
+developing, and is never counted as a result.
 
 Results are saved in `backend/evals/RESULTS.md`. The cases are synthetic, so real company data would be harder.
+
+## Fine-tuning a small model
+
+Can a small open model write SQL for this store as well as a large one behind an API? `backend/finetune/` tests that.
+
+1. `make_data.py` creates 2,000 question and SQL pairs from 27 question types. Every query is run on the database first.
+2. `train_on_kaggle.ipynb` trains Qwen2.5-Coder 1.5B with LoRA in plain PyTorch, on a free GPU.
+3. `score.py` runs the model's SQL on the real database and compares the results.
+
+The 132 test questions have three groups: hand-written ones, trained types with new values, and **8 types that were never
+trained on**, which show whether the model learned or only memorised. The data comes from templates, so the
+hand-written and new types matter most. Training examples that would give away a test answer are removed.
+
+### Results
+
+| Correct answers | 1.5B model, untrained | 1.5B model, tuned | 120B model, API |
+|---|---|---|---|
+| Hand-written questions | 7/18 | **16/18** | 18/18 |
+| Trained types, new values | 12/50 | **50/50** | not tested |
+| Types never trained on | 8/64 | **24/64** | not tested |
+| SQL that failed to run | 61 of 132 | **14 of 132** | not tested |
+
+Training took 51 minutes on one free T4 GPU and changed 1.2% of the model's weights.
+
+**What this shows.** The tuned model is reliable on the kinds of question it was trained on, and close to the large model on
+the hand-written ones. It does not generalise well: of the 8 new types, it gained 2, kept 1 and still failed 5.
+The loss reached almost zero after 50 of 244 steps, so more training on the same data would not help. It needs more varied
+question types. Until then, a sensible design sends known question types to the small model and the rest to the large one.
+
+![Loss during training](backend/finetune/loss.png)
 
 ## How the question agent works
 

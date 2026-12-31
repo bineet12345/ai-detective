@@ -3,11 +3,13 @@
 F1 how much net revenue moved and through what (orders, sales, refunds)
 F2 week by week, starting well before the change
 F3 which states, categories, platforms and so on lost the most
-It shows WHERE the drop is. Finding out WHY is the agents' job.
+F4 what changed most in every other table (change_scan.py)
+It shows WHERE the drop is and what else moved. Finding out WHY is the agents' job.
 """
 from psycopg import sql
 
 from ..db import readonly_connection
+from .change_scan import change_scan
 from .evidence import Evidence
 
 # Named differently from the orders table, because refunds need ALL orders, not only recent ones
@@ -43,12 +45,15 @@ BREAKDOWN = """WITH {orders}, sales AS (
   FROM period_orders o JOIN order_items i USING (order_id) JOIN products p USING (product_id) JOIN warehouses w USING (warehouse_id)
   WHERE status = 'completed'
 )
-SELECT d.split_by, d.value, round(coalesce(sum(line_total) FILTER (WHERE period = 'before'), 0)) AS before,
-       round(coalesce(sum(line_total) FILTER (WHERE period = 'after'), 0)) AS after,
-       round(100 * (coalesce(sum(line_total) FILTER (WHERE period = 'after'), 0) / nullif(sum(line_total) FILTER (WHERE period = 'before'), 0) - 1), 1) AS change_pct
-FROM sales, LATERAL (VALUES ('state', state), ('category', category), ('platform', platform), ('traffic_source', traffic_source),
+SELECT split_by, value, round(b) AS before, round(a) AS after, round(100 * (a / nullif(b, 0) - 1), 1) AS change_pct,
+       CASE WHEN sum(a) OVER everyone < 0.95 * sum(b) OVER everyone
+            THEN round(100 * (b - a) / (sum(b) OVER everyone - sum(a) OVER everyone)) END AS share_of_drop_pct
+FROM (SELECT d.split_by, d.value, coalesce(sum(line_total) FILTER (WHERE period = 'before'), 0) AS b,
+             coalesce(sum(line_total) FILTER (WHERE period = 'after'), 0) AS a
+      FROM sales, LATERAL (VALUES ('state', state), ('category', category), ('platform', platform), ('traffic_source', traffic_source),
                             ('payment_method', payment_method), ('segment', segment), ('warehouse', warehouse)) AS d(split_by, value)
-GROUP BY 1, 2 ORDER BY 1, 3 DESC"""
+      GROUP BY 1, 2) t
+WINDOW everyone AS (PARTITION BY split_by) ORDER BY 1, 3 DESC"""
 
 
 def first_look(case: dict) -> list[Evidence]:
@@ -60,8 +65,8 @@ def first_look(case: dict) -> list[Evidence]:
     with readonly_connection() as conn:
         conn.execute(sql.SQL("SET search_path TO {}").format(sql.Identifier(case["case_id"])))
         for number, (purpose, query) in enumerate([("Totals before and after", TOTALS), ("Weekly trend", WEEKLY),
-                                                   ("Gross revenue split by group", BREAKDOWN)], start=1):
+                                                   ("Gross revenue split by group. share_of_drop_pct = how much of the whole drop this group explains", BREAKDOWN)], start=1):
             text = query.format(**values)
             rows = conn.execute(text).fetchall()
             found.append(Evidence(id=f"F{number}", purpose=purpose, sql=text, columns=list(rows[0]), rows=rows))
-    return found
+    return [*found, change_scan(case)]

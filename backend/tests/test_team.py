@@ -1,14 +1,16 @@
 """Checks on the detective team, with a scripted stand-in for the model."""
 import json
 import threading
+from pathlib import Path
 
 import pytest
 
+from app.agent.change_scan import change_scan
 from app.agent.evidence import Evidence, unverified_numbers
 from app.agent.first_look import first_look
 from app.agent.llm import Reply
 from app.agent.solo import investigate_alone
-from app.agent.team import MAX_IDEAS, investigate
+from app.agent.team import MAX_IDEAS, Report, Review, investigate, judge_again, too_small
 from app.db import admin_connection
 from app.metrics import compare
 from app.agent.evidence import unproven_events
@@ -64,7 +66,7 @@ class ScriptedTeam:
 def test_first_look_uses_the_official_revenue(case):
     with admin_connection() as conn:
         official = compare(conn, case)
-    totals, weekly, groups = first_look(case)
+    totals, weekly, groups, _ = first_look(case)
     net = next(r for r in totals.rows if r["metric"] == "net_revenue")
     assert abs(float(net["before"]) - official["before"]) <= 1 and abs(float(net["after"]) - official["after"]) <= 1
     assert len(weekly.rows) == 14
@@ -73,13 +75,29 @@ def test_first_look_uses_the_official_revenue(case):
     assert abs(platforms - gross["before"]) <= 3
 
 
+def test_change_scan_finds_changes_nobody_asked_about():
+    """From a real run: the team missed the shop's own price rise because nobody thought of it."""
+    by_id = {c["case_id"]: c for c in cases()}
+    lines = {k: {(r["table_name"], r["value"]) for r in change_scan(by_id[k]).rows} for k in ("case_02", "case_04", "case_09")}
+    assert ("price_history", "Electronics") in lines["case_02"]
+    assert ("orders", "payment_failed") in lines["case_04"]
+    assert ("orders", "business") in lines["case_09"]
+    assert ("marketing_daily", "display") in lines["case_02"]  # misleading changes are listed too
+
+
+def test_change_scan_names_no_cause_in_its_code():
+    code = Path("app/agent/change_scan.py").read_text(encoding="utf-8").split('"""', 2)[2]
+    for word in ("price_history", "inventory", "payment", "marketing", "refund", "release", "competitor"):
+        assert word not in code
+
+
 # ---------- the whole team ----------
 def test_team_solves_a_case():
     steps, llm = [], ScriptedTeam()
     r = investigate("case_04", llm, lambda agent, change: steps.append(agent))
     assert r.solved and points(r) == 2 and r.llm_calls == 5 and r.tokens == 50
     assert steps == ["first_look", "planner", "investigator", "investigator", "skeptic", "reporter"]
-    assert {e.id for e in r.evidence} == {"F1", "F2", "F3", "H1.1", "H2.1"}
+    assert {e.id for e in r.evidence} == {"F1", "F2", "F3", "F4", "H1.1", "H2.1"}
     android = next(e for e in r.evidence if e.id == "H1.1").rows[0]
     assert android["platform"] == "android" and android["after_failed_pct"] > 60 > 10 > android["before_failed_pct"]
 
@@ -228,6 +246,76 @@ def test_the_planted_causes_name_the_events_we_expect():
     assert named["case_04"] == named["case_06"] == named["case_07"] == named["case_09"] == named["case_14"] == []
 
 
+def test_a_symptom_goes_back_for_proof_of_the_event():
+    """From a real run: 'Electronics sales in Odisha fell to zero' was accepted, and nobody showed the empty stock."""
+    first = {"verdicts": [{"id": "H1", "verdict": "supported", "reason": "Sales fell."}], "main_cause": "H1", "missing_proof": "Check inventory_daily at warehouse 1"}
+    final = {"verdicts": [{"id": "H3", "verdict": "supported", "reason": "Stock was zero."}], "main_cause": "H3", "missing_proof": ""}
+    llm = ScriptedTeam(skeptic=[first, final])
+    r = investigate("case_04", llm)
+    again = r.hypotheses[2]
+    assert r.rounds == 2 and again.claim == r.hypotheses[0].claim and again.test == "Check inventory_daily at warehouse 1"
+
+
+FOUND = {"verdicts": [{"id": "H1", "verdict": "rejected", "reason": "The opposite happened."}], "main_cause": None,
+         "found_cause": {"claim": "UPI payments on Android started to fail", "evidence": ["H1.1"], "reason": "Failures jumped."}}
+
+
+def test_skeptic_can_find_a_cause_that_nobody_suggested():
+    """From a real run: a query showed prices up 25%, but only the wrong idea it was meant to test was judged."""
+    llm = ScriptedTeam(skeptic=[FOUND])
+    r = investigate("case_04", llm)
+    assert r.main_cause == "H3" and r.hypotheses[2].from_skeptic and r.rounds == 1
+    assert r.verdicts[-1].verdict == "supported" and "H1.1" in r.verdicts[-1].reason
+    assert "What is proven: UPI payments on Android started to fail" in llm.seen[-1][1][1]["content"]
+
+
+ADS = {"verdicts": [{"id": "H2", "verdict": "supported", "reason": "Spend fell 85%."}], "main_cause": "H2", "affected": ["display"]}
+
+
+def test_a_cause_that_is_too_small_is_sent_back():
+    """From a real run: an ad cut was accepted that explained only 6% of the drop."""
+    better = {**ADS, "main_cause": None, "affected": ["Electronics"], "found_cause": {"claim": "Prices rose", "evidence": ["H1.1"]}}
+    llm = ScriptedTeam(skeptic=[ADS, better])
+    r = investigate("case_02", llm)
+    objection = [m for role, m in llm.seen if role == "skeptic"][1][-1]["content"]
+    assert "display (6% of the drop)" in objection and "category Electronics (102%)" in objection
+    assert r.main_cause == "H3" and r.hypotheses[2].claim == "Prices rose"
+
+
+def test_a_cause_that_is_too_small_is_never_accepted():
+    r = investigate("case_02", ScriptedTeam(skeptic=[ADS]))
+    assert r.main_cause is None and r.verdicts[0].verdict == "rejected"
+
+
+@pytest.mark.parametrize("case_id, groups", [("case_01", ["Electronics"]), ("case_02", ["Electronics"]), ("case_03", ["paid_search"]),
+    ("case_04", ["android", "upi"]), ("case_05", ["ios"]), ("case_06", ["Mumbai"]), ("case_07", ["Electronics"]),
+    ("case_08", ["Electronics"]), ("case_09", ["business"]), ("case_10", ["whole store"])])
+def test_the_size_check_accepts_real_causes(case_id, groups):
+    case = next(c for c in cases() if c["case_id"] == case_id)
+    assert too_small(Review(verdicts=[], main_cause="H1", affected=groups), first_look(case)) == ""
+
+
+def test_a_found_cause_needs_real_evidence():
+    fake = {**FOUND, "found_cause": {**FOUND["found_cause"], "evidence": ["H9.9"]}}
+    assert investigate("case_04", ScriptedTeam(skeptic=[fake])).main_cause is None
+
+
+def test_saved_evidence_can_be_judged_again_cheaply():
+    old = Report.model_validate_json(investigate("case_04", ScriptedTeam()).model_dump_json())
+    llm = ScriptedTeam(skeptic=[FOUND])
+    r = judge_again(old, llm)
+    assert (llm.count("planner"), llm.count("investigator"), llm.count("skeptic"), llm.count("reporter")) == (0, 0, 1, 1)
+    assert r.main_cause == "H3" and len(r.evidence) == len(old.evidence)
+
+
+def test_investigators_get_every_table_and_real_ids():
+    llm = ScriptedTeam()
+    investigate("case_04", llm)
+    system = next(m[0]["content"] for role, m in llm.seen if role == "investigator")
+    assert "warehouse_id 1 = Bhubaneswar, serves Odisha, West Bengal" in system
+    assert "TABLE inventory_daily" in system and "TABLE customers" in system
+
+
 def test_skeptic_is_told_which_tables_were_really_checked():
     llm = ScriptedTeam(planner=[{"ideas": [idea("Prices rose", "price_history", "orders")]}])
     investigate("case_04", llm)
@@ -259,7 +347,7 @@ def test_runner_keeps_old_results_and_compares(monkeypatch, tmp_path, capsys):
     for new_field in ("system", "seconds"):  # a report saved by the Phase 3 code
         old.pop(new_field)
     (tmp_path / "phase3_openai-gpt-oss-120b.json").write_text(json.dumps({"case_04": {"correct": False, **old}}))
-    (tmp_path / "team-v2_openai-gpt-oss-120b.json").write_text(json.dumps({"case_04": old}))
+    (tmp_path / "team-v6_openai-gpt-oss-120b.json").write_text(json.dumps({"case_04": old}))
 
     def replace(case_id, llm):
         if case_id == "case_11":
@@ -273,6 +361,6 @@ def test_runner_keeps_old_results_and_compares(monkeypatch, tmp_path, capsys):
     assert "1 saved, 15 to run" in out and "case_11 SKIPPED" in out and "15/16" in out
     monkeypatch.setattr("sys.argv", ["run", "--solo", "--only", "case_04"])
     run.main()
-    assert "team v2, gpt-oss-120b" in capsys.readouterr().out
+    assert "team v6, gpt-oss-120b" in capsys.readouterr().out
     text = (tmp_path / "RESULTS.md").read_text()
-    assert "solo v2, gpt-oss-120b" in text and "team v1, gpt-oss-120b" in text and "case_12 (no real drop)" in text
+    assert "solo v6, gpt-oss-120b" in text and "team v1, gpt-oss-120b" in text and "case_12 (no real drop)" in text

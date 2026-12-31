@@ -42,7 +42,9 @@ EVENTS = {
 
 def tables_in(evidence: list["Evidence"], known: set[str]) -> set[str]:
     """Tables that were really queried and returned something."""
-    return {t for t in known for e in evidence if not e.error and e.rows and re.search(rf"\b{t}\b", e.sql)}
+    seen = {row["table_name"] for e in evidence if e.id == "F4" for row in e.rows}  # the change scan covers many tables
+    return (known & seen) | {t for t in known for e in evidence
+                             if e.id != "F4" and not e.error and e.rows and re.search(rf"\b{t}\b", e.sql)}
 
 
 def unproven_events(cause: str, evidence: list["Evidence"]) -> list[str]:
@@ -59,7 +61,12 @@ def unproven_events(cause: str, evidence: list["Evidence"]) -> list[str]:
 
 
 def _number(value) -> float | None:
-    return float(value) if isinstance(value, (int, float, Decimal)) and not isinstance(value, bool) else None
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        return float(value)  # saved reports keep decimals as text
+    except (TypeError, ValueError):
+        return None
 
 
 def unverified_numbers(text: str, cited: list[Evidence], extra_texts: list[str]) -> list[str]:

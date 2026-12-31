@@ -22,7 +22,9 @@ SQL_RULES = """- Use only the tables and columns listed. Do not add a schema nam
 - Do all calculations in SQL, including percentages and differences. Round money and percentages to 2 decimals.
 - Return only the columns needed, with clear names. For a ranking, include the value it is ranked by.
 - order_ts is a timestamp: for a date range use order_ts >= 'start' AND order_ts < 'day after the end'.
-- Joining orders to order_items repeats orders, so use count(DISTINCT order_id)."""
+- Joining orders to order_items repeats orders, so use count(DISTINCT order_id).
+- Never join two tables that both have several rows per day or per order, such as marketing_daily, web_funnel_daily and orders: every sum gets multiplied. Aggregate each table in its own WITH block first, or use separate queries.
+- To compare a value with the one before it (LAG), read the whole history first and filter the dates afterwards. Otherwise the earlier value is missing."""
 
 SQL_PROMPT = """You are a careful data analyst for an Indian online store. Write one PostgreSQL SELECT query that answers the question.
 

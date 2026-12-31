@@ -27,7 +27,7 @@ def show_step(agent: str, change: dict) -> None:
         for v in change["review"].verdicts:
             print(f"  {v.id} {v.verdict.upper()}: {v.reason}")
         for h in change.get("hypotheses", []):
-            print(f"  asks for more proof -> {h.id} {h.claim}")
+            print(f"  {'finds in the numbers' if h.from_skeptic else 'asks for more proof'} -> {h.id} {h.claim}")
         sys.stdout.flush()
 
 

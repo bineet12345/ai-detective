@@ -4,6 +4,7 @@ Live runs from the web page are saved in backend/saved. Reports from the test ru
 backend/evals/results are used when a case has no live run yet.
 """
 import json
+import re
 from pathlib import Path
 
 from .agent.team import Report
@@ -19,9 +20,10 @@ def save_report(report: Report) -> None:
 
 
 def _test_runs() -> list[Path]:
-    """Team runs, the larger model first."""
+    """Team runs: the larger model first, then the newest version of the agents."""
     files = [f for pattern in ("team*_*.json", "phase3_*.json") for f in RESULTS.glob(pattern)]
-    return sorted(files, key=lambda f: ("120b" not in f.name, not f.name.startswith("team-v2_"), f.name.startswith("phase3_"), f.name))
+    version = lambda f: int(m[1]) if (m := re.match(r"team-v(\d+)_", f.name)) else 1
+    return sorted(files, key=lambda f: ("120b" not in f.name, -version(f), f.name))
 
 
 def _find(case_id: str) -> dict | None:

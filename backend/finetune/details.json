@@ -1,0 +1,1850 @@
+[
+  {
+    "id": "q01",
+    "type": "hand_written",
+    "question": "How many orders were completed in March 2026?",
+    "correct_sql": "SELECT count(*) FROM orders WHERE status='completed' AND order_ts >= '2026-03-01' AND order_ts < '2026-04-01'",
+    "small model, untrained": {
+      "mark": "correct",
+      "sql": "SELECT COUNT(DISTINCT order_id) FROM orders WHERE status = 'completed' AND EXTRACT(MONTH FROM order_ts) = 3 AND EXTRACT(YEAR FROM order_ts) = 2026"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT count(*) AS orders FROM orders o WHERE o.status = 'completed' AND o.order_ts >= '2026-03-01' AND o.order_ts < '2026-04-01'"
+    }
+  },
+  {
+    "id": "q02",
+    "type": "hand_written",
+    "question": "What was the gross revenue from customers in Odisha in April 2026?",
+    "correct_sql": "SELECT sum(line_total) FROM orders o JOIN order_items i USING (order_id) JOIN customers c USING (customer_id) WHERE status='completed' AND state='Odisha' AND order_ts >= '2026-04-01' AND order_ts < '2026-05-01'",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: missing FROM-clause entry for table \"states\".",
+      "sql": "SELECT \n    SUM(order_items.line_total) AS total_revenue,\n    COUNT(DISTINCT orders.order_id) AS num_orders\nFROM \n    orders\nJOIN \n    order_items ON orders.order_id = order_items.order_id\nWHERE \n    orders.platform = 'web'\n    AND orders.status = 'completed'\n    AND EXTRACT(YEAR FROM orders.order_ts) = 2026\n    AND EXTRACT(MONTH FROM orders.order_ts) = 4\n    AND states.state = 'Odisha';"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT round(sum(i.line_total), 2) AS gross_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN customers c ON c.customer_id = o.customer_id WHERE o.status = 'completed' AND c.state = 'Odisha' AND o.order_ts >= '2026-04-01' AND o.order_ts < '2026-05-01'"
+    }
+  },
+  {
+    "id": "q03",
+    "type": "hand_written",
+    "question": "What were the 5 best-selling products by units sold in May 2026? Give the product name and units.",
+    "correct_sql": "SELECT p.name, sum(quantity) FROM orders o JOIN order_items i USING (order_id) JOIN products p USING (product_id) WHERE status='completed' AND order_ts >= '2026-05-01' AND order_ts < '2026-06-01' GROUP BY p.product_id, p.name ORDER BY 2 DESC LIMIT 5",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: column oi.order_status does not exist.",
+      "sql": "SELECT p.name, SUM(oi.quantity) AS units_sold\nFROM products p\nJOIN order_items oi ON p.product_id = oi.product_id\nWHERE oi.order_status = 'completed'\nAND oi.unit_price > 0\nAND o.order_ts >= '2026-05-01' AND o.order_ts < '2026-06-01'\nGROUP BY p.product_id, p.name\nORDER BY units_sold DESC\nLIMIT 5;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT p.name, sum(i.quantity) AS units FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN products p ON p.product_id = i.product_id WHERE o.status = 'completed' AND o.order_ts >= '2026-05-01' AND o.order_ts < '2026-06-01' GROUP BY p.product_id, p.name ORDER BY units DESC LIMIT 5"
+    }
+  },
+  {
+    "id": "q04",
+    "type": "hand_written",
+    "question": "How many products had a list price change during the data period?",
+    "correct_sql": "SELECT count(*) FROM (SELECT product_id FROM price_history GROUP BY 1 HAVING count(DISTINCT price) > 1) x",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "SELECT COUNT(DISTINCT product_id) FROM price_history WHERE valid_from <= (SELECT max(valid_from) FROM price_history) - INTERVAL '1 week'"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT count(DISTINCT h.product_id) AS products FROM price_history h JOIN LATERAL (SELECT price FROM price_history x WHERE x.product_id = h.product_id AND x.valid_from < h.valid_from ORDER BY x.valid_from DESC LIMIT 1) prev ON true WHERE h.price != prev.price"
+    }
+  },
+  {
+    "id": "q05",
+    "type": "hand_written",
+    "question": "How much did we spend on marketing in each channel in April 2026?",
+    "correct_sql": "SELECT channel, sum(spend_inr) FROM marketing_daily WHERE day BETWEEN '2026-04-01' AND '2026-04-30' GROUP BY 1",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: column \"traffic_source\" does not exist.",
+      "sql": "SELECT \n    channel,\n    SUM(spend_inr) AS total_spent,\n    (SUM(spend_inr) * 100 / (SELECT SUM(spend_inr) FROM marketing_daily WHERE traffic_source = 'display')) AS percentage_display,\n    (SUM(spend_inr) * 100 / (SELECT SUM(spend_inr) FROM marketing_daily WHERE traffic_source = 'paid_search')) AS percentage_paid_search,\n    (SUM(spend_inr) * 100 / (SELECT SUM(spend_inr) FROM marketing_daily WHERE traffic_source = 'social')) AS percentage_social\nFROM \n    marketing_daily\nWHERE \n    EXTRACT(MONTH FROM order_ts) = 4 AND EXTRACT(YEAR FROM order_ts) = 2026\nGROUP BY \n    channel;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT channel, round(sum(spend_inr), 2) AS spend_inr FROM marketing_daily WHERE day BETWEEN '2026-04-01' AND '2026-04-30' GROUP BY channel"
+    }
+  },
+  {
+    "id": "q06",
+    "type": "hand_written",
+    "question": "How many website sessions came from each traffic source in May 2026?",
+    "correct_sql": "SELECT traffic_source, sum(sessions) FROM web_funnel_daily WHERE day BETWEEN '2026-05-01' AND '2026-05-31' GROUP BY 1",
+    "small model, untrained": {
+      "mark": "correct",
+      "sql": "SELECT \n    traffic_source,\n    SUM(sessions) AS total_sessions\nFROM \n    web_funnel_daily\nWHERE \n    day BETWEEN '2026-05-01' AND '2026-05-31'\nGROUP BY \n    traffic_source;"
+    },
+    "small model, tuned": {
+      "mark": "wrong result",
+      "sql": "SELECT platform, sum(sessions) AS sessions FROM web_funnel_daily WHERE day BETWEEN '2026-05-01' AND '2026-05-31' GROUP BY platform"
+    }
+  },
+  {
+    "id": "q07",
+    "type": "hand_written",
+    "question": "What percentage of UPI orders on Android had a failed payment from 9 May to 5 June 2026?",
+    "correct_sql": "SELECT 100.0*avg((status='payment_failed')::int) FROM orders WHERE payment_method='upi' AND platform='android' AND order_ts >= '2026-05-09' AND order_ts < '2026-06-06'",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "SELECT \n    (SUM(CASE WHEN payment_method = 'upi' THEN 1 ELSE 0 END) * 100 / COUNT(order_id)) AS upi_upi_payment_failure_rate\nFROM \n    orders\nWHERE \n    order_ts BETWEEN '2026-05-09' AND '2026-06-05'\n    AND platform = 'android'\n    AND traffic_source = 'direct';"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT round(100.0 * count(*) FILTER (WHERE o.status = 'payment_failed') / count(*), 2) AS failed_pct FROM orders o WHERE o.payment_method = 'upi' AND o.platform = 'android' AND o.order_ts >= '2026-05-09' AND o.order_ts < '2026-06-06'"
+    }
+  },
+  {
+    "id": "q08",
+    "type": "hand_written",
+    "question": "How many orders were placed with each payment method in February 2026?",
+    "correct_sql": "SELECT payment_method, count(*) FROM orders WHERE order_ts >= '2026-02-01' AND order_ts < '2026-03-01' GROUP BY 1",
+    "small model, untrained": {
+      "mark": "correct",
+      "sql": "SELECT payment_method, COUNT(*) AS total_orders FROM orders WHERE order_ts >= '2026-02-01' AND order_ts < '2026-03-01' GROUP BY payment_method"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT o.payment_method, count(*) AS orders FROM orders o WHERE o.order_ts >= '2026-02-01' AND o.order_ts < '2026-03-01' GROUP BY o.payment_method"
+    }
+  },
+  {
+    "id": "q09",
+    "type": "hand_written",
+    "question": "For iOS, what percentage of started checkouts became placed orders from 1 to 28 June 2026?",
+    "correct_sql": "SELECT 100.0*sum(orders_placed)/sum(checkout_started) FROM web_funnel_daily WHERE platform='ios' AND day BETWEEN '2026-06-01' AND '2026-06-28'",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: column t3.checkout_started does not exist. Hint: Perhaps you meant to reference the column \"t1.checkout_started\".",
+      "sql": "SELECT \n    (SUM(CASE WHEN T3.checkout_started IS NOT NULL THEN 1 ELSE 0 END) * 100.0 / SUM(T3.sessions)) AS checkout_conversion_percentage\nFROM \n    web_funnel_daily AS T1\nJOIN \n    orders AS T2 ON T1.day = T2.order_ts AND T1.platform = T2.platform AND T1.traffic_source = T2.traffic_source\nJOIN \n    order_items AS T3 ON T2.order_id = T3.order_id\nWHERE \n    T1.platform = 'ios'\n    AND T1.day BETWEEN '2026-06-01' AND '2026-06-28'\nGROUP BY \n    T1.platform, T1.traffic_source;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT round(100.0 * sum(orders_placed) / sum(checkout_started), 2) AS checkout_conversion_pct FROM web_funnel_daily WHERE platform = 'ios' AND day BETWEEN '2026-06-01' AND '2026-06-28'"
+    }
+  },
+  {
+    "id": "q10",
+    "type": "hand_written",
+    "question": "What was the average delivery time in days for each warehouse, for orders placed in May 2026? Give the warehouse name.",
+    "correct_sql": "SELECT w.name, avg(delivered_date - order_ts::date) FROM orders JOIN warehouses w USING (warehouse_id) WHERE delivered_date IS NOT NULL AND order_ts >= '2026-05-01' AND order_ts < '2026-06-01' GROUP BY 1",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: cannot cast type interval to integer.",
+      "sql": "SELECT \n    w.name AS warehouse_name,\n    AVG(T1.delivery_time) AS avg_delivery_time\nFROM \n    warehouses w\nJOIN \n    (\n        SELECT \n            o.warehouse_id,\n            (o.delivered_date - o.order_ts)::integer AS delivery_time\n        FROM \n            orders o\n        WHERE \n            o.order_ts >= '2026-05-01' AND o.order_ts < '2026-06-01'\n    ) T1 ON w.warehouse_id = T1.warehouse_id\nGROUP BY \n    w.name;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT w.name, round(avg(d.delivery_time), 2) AS avg_delivery_time FROM orders o JOIN warehouses w ON w.warehouse_id = o.warehouse_id JOIN LATERAL (SELECT abs(d.delivered_date - o.order_ts::date) AS delivery_time FROM orders d WHERE d.order_id = o.order_id AND d.delivered_date IS NOT NULL ORDER BY d.delivered_date LIMIT 1) d ON true WHERE o.order_ts >= '2026-05-01' AND o.order_ts < '2026-06-01' GROUP BY w.warehouse_id, w.name"
+    }
+  },
+  {
+    "id": "q11",
+    "type": "hand_written",
+    "question": "How many orders placed in May 2026 were cancelled, for each warehouse name?",
+    "correct_sql": "SELECT w.name, count(*) FROM orders JOIN warehouses w USING (warehouse_id) WHERE status='cancelled' AND order_ts >= '2026-05-01' AND order_ts < '2026-06-01' GROUP BY 1",
+    "small model, untrained": {
+      "mark": "correct",
+      "sql": "SELECT \n    w.name AS warehouse_name,\n    COUNT(DISTINCT o.order_id) AS cancelled_orders_count\nFROM \n    orders o\nJOIN \n    warehouses w ON o.warehouse_id = w.warehouse_id\nWHERE \n    EXTRACT(MONTH FROM o.order_ts) = 5 AND EXTRACT(YEAR FROM o.order_ts) = 2026 AND o.status = 'cancelled'\nGROUP BY \n    w.name;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT w.name, count(*) AS cancelled_orders FROM orders o JOIN warehouses w ON w.warehouse_id = o.warehouse_id WHERE o.status = 'cancelled' AND o.order_ts >= '2026-05-01' AND o.order_ts < '2026-06-01' GROUP BY w.name"
+    }
+  },
+  {
+    "id": "q12",
+    "type": "hand_written",
+    "question": "Which 3 brands had the highest refund amount in May 2026, and how much was it?",
+    "correct_sql": "SELECT brand, sum(amount) FROM refunds JOIN products USING (product_id) WHERE refund_date BETWEEN '2026-05-01' AND '2026-05-31' GROUP BY 1 ORDER BY 2 DESC LIMIT 3",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "SELECT p.brand, SUM(r.amount) AS total_refund_amount\nFROM refunds r\nJOIN order_items oi ON r.order_id = oi.order_id\nJOIN products p ON oi.product_id = p.product_id\nWHERE r.refund_date BETWEEN '2026-05-01' AND '2026-05-31'\nGROUP BY p.brand\nORDER BY total_refund_amount DESC\nLIMIT 3;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT p.brand, round(sum(r.amount), 2) AS refund_amount FROM refunds r JOIN products p ON p.product_id = r.product_id WHERE r.refund_date BETWEEN '2026-05-01' AND '2026-05-31' GROUP BY p.brand ORDER BY refund_amount DESC LIMIT 3"
+    }
+  },
+  {
+    "id": "q13",
+    "type": "hand_written",
+    "question": "What was the most common refund reason in March 2026, and how many refunds had it?",
+    "correct_sql": "SELECT reason, count(*) FROM refunds WHERE refund_date BETWEEN '2026-03-01' AND '2026-03-31' GROUP BY 1 ORDER BY 2 DESC LIMIT 1",
+    "small model, untrained": {
+      "mark": "correct",
+      "sql": "SELECT reason, COUNT(*) AS num_refunds\nFROM refunds\nWHERE refund_date BETWEEN '2026-03-01' AND '2026-03-31'\nGROUP BY reason\nORDER BY num_refunds DESC\nLIMIT 1"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT reason, count(*) AS refunds FROM refunds WHERE refund_date BETWEEN '2026-03-01' AND '2026-03-31' GROUP BY reason ORDER BY refunds DESC LIMIT 1"
+    }
+  },
+  {
+    "id": "q14",
+    "type": "hand_written",
+    "question": "What was the average competitor price for Electronics in the weeks starting in June 2026?",
+    "correct_sql": "SELECT avg(price) FROM competitor_prices JOIN products USING (product_id) WHERE category='Electronics' AND week_start BETWEEN '2026-06-01' AND '2026-06-30'",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "SELECT AVG(cp.price) AS avg_competitor_price\nFROM competitor_prices cp\nJOIN products p ON cp.product_id = p.product_id\nWHERE p.category = 'Electronics'\nAND cp.week_start >= '2026-06-01'\nGROUP BY cp.week_start"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT round(avg(c.price), 2) AS avg_competitor_price FROM competitor_prices c JOIN products p ON p.product_id = c.product_id WHERE p.category = 'Electronics' AND c.week_start BETWEEN '2026-06-01' AND '2026-06-30'"
+    }
+  },
+  {
+    "id": "q15",
+    "type": "hand_written",
+    "question": "How many different products were out of stock on at least one day at any warehouse?",
+    "correct_sql": "SELECT count(DISTINCT product_id) FROM inventory_daily WHERE units_on_hand = 0",
+    "small model, untrained": {
+      "mark": "correct",
+      "sql": "SELECT COUNT(DISTINCT product_id) FROM inventory_daily WHERE units_on_hand = 0"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT count(DISTINCT v.product_id) AS products FROM inventory_daily v JOIN warehouses w ON w.warehouse_id = v.warehouse_id WHERE v.units_on_hand = 0"
+    }
+  },
+  {
+    "id": "q16",
+    "type": "hand_written",
+    "question": "How many business customers placed at least one order in May 2026?",
+    "correct_sql": "SELECT count(DISTINCT customer_id) FROM orders JOIN customers USING (customer_id) WHERE segment='business' AND order_ts >= '2026-05-01' AND order_ts < '2026-06-01'",
+    "small model, untrained": {
+      "mark": "correct",
+      "sql": "SELECT COUNT(DISTINCT T1.customer_id) AS active_business_customers\nFROM customers AS T1\nJOIN orders AS T2 ON T1.customer_id = T2.customer_id\nWHERE T1.segment = 'business'\nAND EXTRACT(MONTH FROM T2.order_ts) = 5\nAND EXTRACT(YEAR FROM T2.order_ts) = 2026;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT count(DISTINCT c.customer_id) AS customers FROM customers c JOIN orders o ON o.customer_id = c.customer_id WHERE c.segment = 'business' AND o.order_ts >= '2026-05-01' AND o.order_ts < '2026-06-01'"
+    }
+  },
+  {
+    "id": "q17",
+    "type": "hand_written",
+    "question": "What was the gross revenue for each customer segment in March 2026?",
+    "correct_sql": "SELECT segment, sum(line_total) FROM orders o JOIN order_items i USING (order_id) JOIN customers USING (customer_id) WHERE status='completed' AND order_ts >= '2026-03-01' AND order_ts < '2026-04-01' GROUP BY 1",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "SELECT \n    c.segment,\n    SUM(oi.line_total) AS total_revenue\nFROM \n    customers c\nJOIN \n    orders o ON c.customer_id = o.customer_id\nJOIN \n    order_items oi ON o.order_id = oi.order_id\nWHERE \n    EXTRACT(MONTH FROM o.order_ts) = 3 AND EXTRACT(YEAR FROM o.order_ts) = 2026\nGROUP BY \n    c.segment;"
+    },
+    "small model, tuned": {
+      "mark": "wrong result",
+      "sql": "SELECT c.segment, round(sum(i.line_total), 2) AS gross_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN customers c ON c.customer_id = o.customer_id WHERE o.order_ts >= '2026-03-01' AND o.order_ts < '2026-04-01' GROUP BY c.segment ORDER BY gross_revenue DESC"
+    }
+  },
+  {
+    "id": "q18",
+    "type": "hand_written",
+    "question": "What was the net revenue in May 2026?",
+    "correct_sql": "SELECT (SELECT sum(line_total) FROM orders o JOIN order_items i USING (order_id) WHERE status='completed' AND order_ts >= '2026-05-01' AND order_ts < '2026-06-01') - (SELECT sum(amount) FROM refunds WHERE refund_date BETWEEN '2026-05-01' AND '2026-05-31')",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "SELECT \n    SUM(CASE WHEN o.status = 'completed' THEN oi.line_total ELSE 0 END) - \n    SUM(CASE WHEN r.refund_date IS NOT NULL THEN r.amount ELSE 0 END) AS net_revenue\nFROM \n    orders o\nJOIN \n    order_items oi ON o.order_id = oi.order_id\nLEFT JOIN \n    refunds r ON o.order_id = r.order_id\nWHERE \n    EXTRACT(MONTH FROM o.order_ts) = 5 AND EXTRACT(YEAR FROM o.order_ts) = 2026;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT round((SELECT sum(i.line_total) FROM orders o JOIN order_items i ON i.order_id = o.order_id WHERE o.status = 'completed' AND o.order_ts >= '2026-05-01' AND o.order_ts < '2026-06-01') - (SELECT coalesce(sum(amount), 0) FROM refunds WHERE refund_date BETWEEN '2026-05-01' AND '2026-05-31'), 2) AS net_revenue"
+    }
+  },
+  {
+    "id": "known_type_0000",
+    "type": "active_customers",
+    "question": "How many customers of each segment placed an order during February 2026?",
+    "correct_sql": "SELECT c.segment, count(DISTINCT o.customer_id) AS customers FROM orders o JOIN customers c ON c.customer_id = o.customer_id WHERE o.order_ts >= '2026-02-01' AND o.order_ts < '2026-03-01' GROUP BY c.segment",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "SELECT \n    customers.segment,\n    COUNT(DISTINCT orders.order_id) AS total_orders\nFROM \n    customers\nJOIN \n    orders ON customers.customer_id = orders.customer_id\nWHERE \n    EXTRACT(MONTH FROM orders.order_ts) = 2 AND EXTRACT(YEAR FROM orders.order_ts) = 2026\nGROUP BY \n    customers.segment;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT c.segment, count(DISTINCT o.customer_id) AS customers FROM orders o JOIN customers c ON c.customer_id = o.customer_id WHERE o.order_ts >= '2026-02-01' AND o.order_ts < '2026-03-01' GROUP BY c.segment"
+    }
+  },
+  {
+    "id": "known_type_0001",
+    "type": "checkout_conversion",
+    "question": "What percentage of started checkouts on Android became placed orders in May 2026?",
+    "correct_sql": "SELECT round(100.0 * sum(orders_placed) / sum(checkout_started), 2) AS checkout_conversion_pct FROM web_funnel_daily WHERE platform = 'android' AND day BETWEEN '2026-05-01' AND '2026-05-31'",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: column t3.platform does not exist. Hint: Perhaps you meant to reference the column \"t1.platform\" or the column \"t2.platform\".",
+      "sql": "SELECT \n    (SUM(CASE WHEN T3.platform = 'android' THEN T4.orders_placed ELSE 0 END) * 100.0 / SUM(T3.checkout_started)) AS percentage_of_started_checkouts_on_android_became_placed_orders_in_may_2026\nFROM \n    web_funnel_daily AS T1\nJOIN \n    orders AS T2 ON T1.day = T2.order_ts\nJOIN \n    order_items AS T3 ON T2.order_id = T3.order_id\nWHERE \n    T1.day BETWEEN '2026-05-01' AND '2026-05-31'\nGROUP BY \n    T1.platform;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT round(100.0 * sum(orders_placed) / sum(checkout_started), 2) AS checkout_conversion_pct FROM web_funnel_daily WHERE platform = 'android' AND day BETWEEN '2026-05-01' AND '2026-05-31'"
+    }
+  },
+  {
+    "id": "known_type_0002",
+    "type": "compare_orders",
+    "question": "Compare completed orders by platform for 2026-01-17 to 2026-02-13 (before) with 2026-02-14 to 2026-03-13 (after).",
+    "correct_sql": "SELECT o.platform, count(*) FILTER (WHERE o.order_ts >= '2026-01-17' AND o.order_ts < '2026-02-14') AS before_orders, count(*) FILTER (WHERE o.order_ts >= '2026-02-14' AND o.order_ts < '2026-03-14') AS after_orders FROM orders o WHERE o.status = 'completed' AND o.order_ts >= '2026-01-17' AND o.order_ts < '2026-03-14' GROUP BY o.platform",
+    "small model, untrained": {
+      "mark": "error: Table orders_placed AS op is not available. Use only: app_releases, calendar_events, competitor_prices, customers, inventory_daily, marketing_daily, order_items",
+      "sql": "WITH \n  -- Calculate the number of completed orders per platform and traffic source before and after the specified date range\n  completed_orders_before AS (\n    SELECT \n      p.platform,\n      p.traffic_source,\n      COUNT(DISTINCT o.order_id) AS completed_orders\n    FROM \n      orders o\n    JOIN \n      orders_placed op ON o.order_id = op.order_id\n    WHERE \n      o.status = 'completed'\n      AND o.payment_method IN ('card', 'cod', 'netbanking', 'upi')\n      AND o.platform IN ('android', 'ios', 'web')\n      AND o.traffic_source IN ('direct', 'display', 'email', 'organic', 'paid_search', 'social')\n      AND o.order_ts >= '2026-01-17'\n      AND o.order_ts < '2026-02-13'\n    GROUP BY \n      p.platform,\n      p.traffic_source\n  ),\n  \n  completed_orders_after AS (\n    SELECT \n      p.platform,\n      p.traffic_source,\n      COUNT(DISTINCT o.order_id) AS completed_orders\n    FROM \n      orders o\n    JOIN \n      orders_placed op ON o.order_id = op.order_id\n    WHERE \n      o.status = 'completed'\n      AND o.payment_method IN ('card', 'cod', 'netbanking', 'upi')\n      AND o.platform IN ('android', 'ios', 'web')\n      AND o.traffic_source IN ('direct', 'display', 'email', 'organic', 'paid_search', 'social')\n      AND o.order_ts >= '2026-02-14'\n      AND o.order_ts < '2026-03-13'\n    GROUP BY \n      p.platform,\n      p.traffic_source\n  )\n  \nSELECT \n  c.platform,\n  c.traffic_source,\n  c"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT o.platform, count(*) FILTER (WHERE o.order_ts >= '2026-01-17' AND o.order_ts < '2026-02-14') AS before_orders, count(*) FILTER (WHERE o.order_ts >= '2026-02-14' AND o.order_ts < '2026-03-14') AS after_orders FROM orders o WHERE o.status = 'completed' AND o.order_ts >= '2026-01-17' AND o.order_ts < '2026-03-14' GROUP BY o.platform"
+    }
+  },
+  {
+    "id": "known_type_0003",
+    "type": "compare_revenue",
+    "question": "Compare gross revenue by category for 2026-03-07 to 2026-04-03 (before) with 2026-04-04 to 2026-05-01 (after).",
+    "correct_sql": "SELECT p.category, round(sum(i.line_total) FILTER (WHERE o.order_ts >= '2026-03-07' AND o.order_ts < '2026-04-04'), 2) AS before_revenue, round(sum(i.line_total) FILTER (WHERE o.order_ts >= '2026-04-04' AND o.order_ts < '2026-05-02'), 2) AS after_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN products p ON p.product_id = i.product_id WHERE o.status = 'completed' AND o.order_ts >= '2026-03-07' AND o.order_ts < '2026-05-02' GROUP BY p.category",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: column c.revenue_percentage_change does not exist.",
+      "sql": "WITH \n  -- Calculate gross revenue for each category before and after the specified date range\n  category_revenue AS (\n    SELECT \n      p.category,\n      SUM(CASE WHEN o.status = 'completed' THEN oi.line_total ELSE 0 END) AS total_revenue_before,\n      SUM(CASE WHEN o.status = 'completed' THEN oi.line_total ELSE 0 END) - SUM(CASE WHEN r.refund_date IS NOT NULL THEN r.amount ELSE 0 END) AS total_revenue_after\n    FROM \n      orders o\n    JOIN \n      order_items oi ON o.order_id = oi.order_id\n    JOIN \n      products p ON oi.product_id = p.product_id\n    LEFT JOIN \n      refunds r ON o.order_id = r.order_id\n    WHERE \n      o.order_ts >= '2026-03-07' AND o.order_ts < '2026-04-03'\n    GROUP BY \n      p.category\n  ),\n  \n  -- Calculate the percentage change in revenue between before and after\n  revenue_change AS (\n    SELECT \n      c.category,\n      (total_revenue_after / total_revenue_before) * 100 AS revenue_percentage_change\n    FROM \n      category_revenue c\n  )\n  \nSELECT \n  c.category,\n  c.total_revenue_before,\n  c.total_revenue_after,\n  c.revenue_percentage_change\nFROM \n  category_revenue c\nORDER BY \n  c.revenue_percentage_change DESC;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT p.category, round(sum(i.line_total) FILTER (WHERE o.order_ts >= '2026-03-07' AND o.order_ts < '2026-04-04'), 2) AS before_revenue, round(sum(i.line_total) FILTER (WHERE o.order_ts >= '2026-04-04' AND o.order_ts < '2026-05-02'), 2) AS after_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN products p ON p.product_id = i.product_id WHERE o.status = 'completed' AND o.order_ts >= '2026-03-07' AND o.order_ts < '2026-05-02' GROUP BY p.category"
+    }
+  },
+  {
+    "id": "known_type_0004",
+    "type": "compare_spend",
+    "question": "Compare marketing spend by channel for 2026-01-24 to 2026-02-20 (before) with 2026-02-21 to 2026-03-20 (after).",
+    "correct_sql": "SELECT channel, round(sum(spend_inr) FILTER (WHERE day >= '2026-01-24' AND day < '2026-02-21'), 2) AS before_spend, round(sum(spend_inr) FILTER (WHERE day >= '2026-02-21' AND day < '2026-03-21'), 2) AS after_spend FROM marketing_daily WHERE day >= '2026-01-24' AND day < '2026-03-21' GROUP BY channel",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: column o.spend_inr does not exist. Hint: Perhaps you meant to reference the column \"m.spend_inr\".",
+      "sql": "SELECT \n    m.channel,\n    SUM(m.spend_inr) AS total_spend_before,\n    SUM(m.spend_inr) - SUM(o.spend_inr) AS total_spend_after,\n    (SUM(m.spend_inr) - SUM(o.spend_inr)) * 100 / SUM(m.spend_inr) AS percentage_change\nFROM \n    marketing_daily m\nJOIN \n    orders o ON m.day = o.order_ts AND m.channel = o.platform\nWHERE \n    m.day BETWEEN '2026-01-24' AND '2026-02-20'\nGROUP BY \n    m.channel;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT channel, round(sum(spend_inr) FILTER (WHERE day >= '2026-01-24' AND day < '2026-02-21'), 2) AS before_spend, round(sum(spend_inr) FILTER (WHERE day >= '2026-02-21' AND day < '2026-03-21'), 2) AS after_spend FROM marketing_daily WHERE day >= '2026-01-24' AND day < '2026-03-21' GROUP BY channel"
+    }
+  },
+  {
+    "id": "known_type_0005",
+    "type": "competitor_price",
+    "question": "What was the average competitor price of each category for weeks starting for January 2026?",
+    "correct_sql": "SELECT p.category, round(avg(c.price), 2) AS avg_competitor_price FROM competitor_prices c JOIN products p ON p.product_id = c.product_id WHERE c.week_start BETWEEN '2026-01-01' AND '2026-01-31' GROUP BY p.category",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "SELECT \n    p.category,\n    AVG(cp.price) AS avg_competitor_price\nFROM \n    products p\nJOIN \n    competitor_prices cp ON p.product_id = cp.product_id\nWHERE \n    cp.week_start >= '2026-01-01'\nGROUP BY \n    p.category;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT p.category, round(avg(c.price), 2) AS avg_competitor_price FROM competitor_prices c JOIN products p ON p.product_id = c.product_id WHERE c.week_start BETWEEN '2026-01-01' AND '2026-01-31' GROUP BY p.category"
+    }
+  },
+  {
+    "id": "known_type_0006",
+    "type": "cost_per_click",
+    "question": "What was the cost per click of each marketing channel for June 2026?",
+    "correct_sql": "SELECT channel, round(sum(spend_inr) / sum(clicks), 2) AS cost_per_click FROM marketing_daily WHERE day BETWEEN '2026-06-01' AND '2026-06-30' GROUP BY channel",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: column \"order_ts\" does not exist.",
+      "sql": "SELECT \n    channel,\n    spend_inr,\n    clicks,\n    (spend_inr::numeric / clicks) AS cost_per_click\nFROM \n    marketing_daily\nWHERE \n    EXTRACT(MONTH FROM order_ts) = 6 AND EXTRACT(YEAR FROM order_ts) = 2026;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT channel, round(sum(spend_inr) / sum(clicks), 2) AS cost_per_click FROM marketing_daily WHERE day BETWEEN '2026-06-01' AND '2026-06-30' GROUP BY channel"
+    }
+  },
+  {
+    "id": "known_type_0007",
+    "type": "daily_orders",
+    "question": "Show the number of completed orders per day from 2026-01-15 to 2026-01-21.",
+    "correct_sql": "SELECT o.order_ts::date AS day, count(*) AS orders FROM orders o WHERE o.status = 'completed' AND o.order_ts >= '2026-01-15' AND o.order_ts < '2026-01-22' GROUP BY 1 ORDER BY 1",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "SELECT \n    EXTRACT(day FROM order_ts) AS day,\n    COUNT(DISTINCT order_id) AS completed_orders\nFROM \n    orders\nWHERE \n    order_ts >= '2026-01-15'\nAND \n    order_ts < '2026-01-22'\nAND \n    status = 'completed'\nGROUP BY \n    EXTRACT(day FROM order_ts)\nORDER BY \n    day;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT o.order_ts::date AS day, count(*) AS orders FROM orders o WHERE o.status = 'completed' AND o.order_ts >= '2026-01-15' AND o.order_ts < '2026-01-22' GROUP BY 1 ORDER BY 1"
+    }
+  },
+  {
+    "id": "known_type_0008",
+    "type": "late_deliveries",
+    "question": "Late delivery rate in percent for the Gurugram warehouse, orders placed for January 2026?",
+    "correct_sql": "SELECT round(100.0 * count(*) FILTER (WHERE o.delivered_date > o.promised_date) / count(*), 2) AS late_pct FROM orders o JOIN warehouses w ON w.warehouse_id = o.warehouse_id WHERE w.name = 'Gurugram' AND o.delivered_date IS NOT NULL AND o.order_ts >= '2026-01-01' AND o.order_ts < '2026-02-01'",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: division by zero.",
+      "sql": "SELECT \n    (COUNT(CASE WHEN T1.delivered_date IS NOT NULL AND T1.delivered_date > T1.promised_date THEN T1.order_id ELSE NULL END) * 100.0 / COUNT(T1.order_id)) AS late_delivery_rate_percent\nFROM \n    orders AS T1\nJOIN \n    states AS T2 ON T1.warehouse_id = T2.warehouse_id\nWHERE \n    T2.state = 'Gurugram'\n    AND EXTRACT(YEAR FROM T1.order_ts) = 2026\n    AND EXTRACT(MONTH FROM T1.order_ts) = 1;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT round(100.0 * count(*) FILTER (WHERE o.delivered_date > o.promised_date) / count(*), 2) AS late_pct FROM orders o JOIN warehouses w ON w.warehouse_id = o.warehouse_id WHERE w.name = 'Gurugram' AND o.delivered_date IS NOT NULL AND o.order_ts >= '2026-01-01' AND o.order_ts < '2026-02-01'"
+    }
+  },
+  {
+    "id": "known_type_0009",
+    "type": "net_revenue",
+    "question": "Give the net revenue after refunds for January 2026.",
+    "correct_sql": "SELECT round((SELECT sum(i.line_total) FROM orders o JOIN order_items i ON i.order_id = o.order_id WHERE o.status = 'completed' AND o.order_ts >= '2026-01-01' AND o.order_ts < '2026-02-01') - (SELECT coalesce(sum(amount), 0) FROM refunds WHERE refund_date BETWEEN '2026-01-01' AND '2026-01-31'), 2) AS net_revenue",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "SELECT \n    SUM(CASE WHEN o.status = 'completed' THEN oi.line_total ELSE 0 END) AS net_revenue,\n    SUM(CASE WHEN r.refund_date IS NOT NULL THEN r.amount ELSE 0 END) AS refund_amount,\n    (SUM(CASE WHEN o.status = 'completed' THEN oi.line_total ELSE 0 END) - SUM(CASE WHEN r.refund_date IS NOT NULL THEN r.amount ELSE 0 END)) / SUM(CASE WHEN o.status = 'completed' THEN oi.line_total ELSE 0 END) * 100 AS refund_rate\nFROM \n    orders o\nLEFT JOIN \n    order_items oi ON o.order_id = oi.order_id\nLEFT JOIN \n    refunds r ON o.order_id = r.order_id\nWHERE \n    EXTRACT(YEAR FROM o.order_ts) = 2026 AND EXTRACT(MONTH FROM o.order_ts) = 1;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT round((SELECT sum(i.line_total) FROM orders o JOIN order_items i ON i.order_id = o.order_id WHERE o.status = 'completed' AND o.order_ts >= '2026-01-01' AND o.order_ts < '2026-02-01') - (SELECT coalesce(sum(amount), 0) FROM refunds WHERE refund_date BETWEEN '2026-01-01' AND '2026-01-31'), 2) AS net_revenue"
+    }
+  },
+  {
+    "id": "known_type_0010",
+    "type": "order_value",
+    "question": "What was the average order value on iOS for January 2026?",
+    "correct_sql": "SELECT round(sum(i.line_total) / count(DISTINCT o.order_id), 2) AS average_order_value FROM orders o JOIN order_items i ON i.order_id = o.order_id WHERE o.status = 'completed' AND o.platform = 'ios' AND o.order_ts >= '2026-01-01' AND o.order_ts < '2026-02-01'",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: column \"platform\" does not exist.",
+      "sql": "SELECT AVG(line_total) AS avg_order_value FROM order_items WHERE platform = 'ios' AND order_ts >= '2026-01-01' AND order_ts < '2026-02-01'"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT round(sum(i.line_total) / count(DISTINCT o.order_id), 2) AS average_order_value FROM orders o JOIN order_items i ON i.order_id = o.order_id WHERE o.status = 'completed' AND o.platform = 'ios' AND o.order_ts >= '2026-01-01' AND o.order_ts < '2026-02-01'"
+    }
+  },
+  {
+    "id": "known_type_0011",
+    "type": "orders_by_platform",
+    "question": "How many orders were placed on each platform for January 2026?",
+    "correct_sql": "SELECT o.platform, count(*) AS orders FROM orders o WHERE o.order_ts >= '2026-01-01' AND o.order_ts < '2026-02-01' GROUP BY o.platform",
+    "small model, untrained": {
+      "mark": "correct",
+      "sql": "SELECT \n    platform,\n    COUNT(DISTINCT order_id) AS orders_count\nFROM \n    orders\nWHERE \n    order_ts >= '2026-01-01'\n    AND order_ts < '2026-02-01'\nGROUP BY \n    platform;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT o.platform, count(*) AS orders FROM orders o WHERE o.order_ts >= '2026-01-01' AND o.order_ts < '2026-02-01' GROUP BY o.platform"
+    }
+  },
+  {
+    "id": "known_type_0012",
+    "type": "orders_by_status",
+    "question": "Count the orders with status cancelled in May 2026.",
+    "correct_sql": "SELECT count(*) AS orders FROM orders o WHERE o.status = 'cancelled' AND o.order_ts >= '2026-05-01' AND o.order_ts < '2026-06-01'",
+    "small model, untrained": {
+      "mark": "correct",
+      "sql": "SELECT COUNT(order_id) AS cancelled_orders\nFROM orders\nWHERE status = 'cancelled'\nAND EXTRACT(MONTH FROM order_ts) = 5\nAND EXTRACT(YEAR FROM order_ts) = 2026;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT count(*) AS orders FROM orders o WHERE o.status = 'cancelled' AND o.order_ts >= '2026-05-01' AND o.order_ts < '2026-06-01'"
+    }
+  },
+  {
+    "id": "known_type_0013",
+    "type": "out_of_stock",
+    "question": "Number of products with zero stock at any time at Bengaluru for April 2026?",
+    "correct_sql": "SELECT count(DISTINCT v.product_id) AS products FROM inventory_daily v JOIN warehouses w ON w.warehouse_id = v.warehouse_id WHERE w.name = 'Bengaluru' AND v.units_on_hand = 0 AND v.day BETWEEN '2026-04-01' AND '2026-04-30'",
+    "small model, untrained": {
+      "mark": "correct",
+      "sql": "SELECT COUNT(DISTINCT p.product_id) AS num_products\nFROM products p\nJOIN inventory_daily i ON p.product_id = i.product_id\nWHERE i.day BETWEEN '2026-04-01' AND '2026-04-30'\nAND i.units_on_hand = 0;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT count(DISTINCT v.product_id) AS products FROM inventory_daily v JOIN warehouses w ON w.warehouse_id = v.warehouse_id WHERE w.name = 'Bengaluru' AND v.units_on_hand = 0 AND v.day BETWEEN '2026-04-01' AND '2026-04-30'"
+    }
+  },
+  {
+    "id": "known_type_0014",
+    "type": "payment_failure",
+    "question": "What percentage of netbanking orders on web had a failed payment in February 2026?",
+    "correct_sql": "SELECT round(100.0 * count(*) FILTER (WHERE o.status = 'payment_failed') / count(*), 2) AS failed_pct FROM orders o WHERE o.payment_method = 'netbanking' AND o.platform = 'web' AND o.order_ts >= '2026-02-01' AND o.order_ts < '2026-03-01'",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "SELECT \n  (SUM(CASE WHEN payment_method = 'netbanking' THEN 1 ELSE 0 END) * 100 / COUNT(order_id)) AS netbanking_payment_failure_percentage\nFROM \n  orders\nWHERE \n  order_ts >= '2026-02-01' AND order_ts < '2026-03-01'\n  AND payment_method = 'netbanking'\n  AND status IN ('completed', 'cancelled', 'payment_failed');"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT round(100.0 * count(*) FILTER (WHERE o.status = 'payment_failed') / count(*), 2) AS failed_pct FROM orders o WHERE o.payment_method = 'netbanking' AND o.platform = 'web' AND o.order_ts >= '2026-02-01' AND o.order_ts < '2026-03-01'"
+    }
+  },
+  {
+    "id": "known_type_0015",
+    "type": "price_on_day",
+    "question": "Average Beauty list price as of 2026-05-19?",
+    "correct_sql": "SELECT round(avg(h.price), 2) AS avg_price FROM products p JOIN LATERAL (SELECT price FROM price_history x WHERE x.product_id = p.product_id AND x.valid_from <= '2026-05-19' ORDER BY x.valid_from DESC LIMIT 1) h ON true WHERE p.category = 'Beauty'",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: more than one row returned by a subquery used as an expression.",
+      "sql": "SELECT AVG(price) FROM price_history WHERE product_id = (SELECT product_id FROM products WHERE category = 'Beauty') AND valid_from <= '2026-05-19'"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT round(avg(h.price), 2) AS avg_price FROM products p JOIN LATERAL (SELECT price FROM price_history x WHERE x.product_id = p.product_id AND x.valid_from <= '2026-05-19' ORDER BY x.valid_from DESC LIMIT 1) h ON true WHERE p.category = 'Beauty'"
+    }
+  },
+  {
+    "id": "known_type_0016",
+    "type": "refunds_by_category",
+    "question": "What was the total refund amount for each category for March 2026?",
+    "correct_sql": "SELECT p.category, round(sum(r.amount), 2) AS refund_amount FROM refunds r JOIN products p ON p.product_id = r.product_id WHERE r.refund_date BETWEEN '2026-03-01' AND '2026-03-31' GROUP BY p.category ORDER BY refund_amount DESC",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "SELECT \n    p.category,\n    SUM(r.amount) AS total_refund_amount\nFROM \n    refunds r\nJOIN \n    order_items oi ON r.order_id = oi.order_id\nJOIN \n    products p ON oi.product_id = p.product_id\nWHERE \n    EXTRACT(MONTH FROM r.refund_date) = 3 AND EXTRACT(YEAR FROM r.refund_date) = 2026\nGROUP BY \n    p.category;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT p.category, round(sum(r.amount), 2) AS refund_amount FROM refunds r JOIN products p ON p.product_id = r.product_id WHERE r.refund_date BETWEEN '2026-03-01' AND '2026-03-31' GROUP BY p.category ORDER BY refund_amount DESC"
+    }
+  },
+  {
+    "id": "known_type_0017",
+    "type": "refunds_by_reason",
+    "question": "How many refunds were there for each reason during February 2026?",
+    "correct_sql": "SELECT reason, count(*) AS refunds FROM refunds WHERE refund_date BETWEEN '2026-02-01' AND '2026-02-28' GROUP BY reason ORDER BY refunds DESC",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "SELECT \n    r.reason,\n    COUNT(r.refund_id) AS refund_count\nFROM \n    refunds r\nJOIN \n    order_items oi ON r.order_id = oi.order_id\nWHERE \n    EXTRACT(MONTH FROM r.refund_date) = 2 AND EXTRACT(YEAR FROM r.refund_date) = 2026\nGROUP BY \n    r.reason;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT reason, count(*) AS refunds FROM refunds WHERE refund_date BETWEEN '2026-02-01' AND '2026-02-28' GROUP BY reason ORDER BY refunds DESC"
+    }
+  },
+  {
+    "id": "known_type_0018",
+    "type": "revenue_by_category",
+    "question": "What was the gross revenue of each category in April 2026?",
+    "correct_sql": "SELECT p.category, round(sum(i.line_total), 2) AS gross_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN products p ON p.product_id = i.product_id WHERE o.status = 'completed' AND o.order_ts >= '2026-04-01' AND o.order_ts < '2026-05-01' GROUP BY p.category ORDER BY gross_revenue DESC",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "SELECT \n    p.category,\n    SUM(oi.line_total) AS total_revenue\nFROM \n    order_items oi\nJOIN \n    orders o ON oi.order_id = o.order_id\nJOIN \n    products p ON oi.product_id = p.product_id\nWHERE \n    EXTRACT(MONTH FROM o.order_ts) = 4 AND EXTRACT(YEAR FROM o.order_ts) = 2026\nGROUP BY \n    p.category;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT p.category, round(sum(i.line_total), 2) AS gross_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN products p ON p.product_id = i.product_id WHERE o.status = 'completed' AND o.order_ts >= '2026-04-01' AND o.order_ts < '2026-05-01' GROUP BY p.category ORDER BY gross_revenue DESC"
+    }
+  },
+  {
+    "id": "known_type_0019",
+    "type": "sessions_by_platform",
+    "question": "Website visits by platform in January 2026?",
+    "correct_sql": "SELECT platform, sum(sessions) AS sessions FROM web_funnel_daily WHERE day BETWEEN '2026-01-01' AND '2026-01-31' GROUP BY platform",
+    "small model, untrained": {
+      "mark": "correct",
+      "sql": "SELECT \n    platform,\n    SUM(sessions) AS total_sessions,\n    SUM(add_to_cart) AS total_add_to_cart,\n    SUM(checkout_started) AS total_checkout_started,\n    SUM(orders_placed) AS total_orders_placed\nFROM \n    web_funnel_daily\nWHERE \n    day BETWEEN '2026-01-01' AND '2026-01-31'\nGROUP BY \n    platform;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT platform, sum(sessions) AS sessions FROM web_funnel_daily WHERE day BETWEEN '2026-01-01' AND '2026-01-31' GROUP BY platform"
+    }
+  },
+  {
+    "id": "known_type_0020",
+    "type": "spend_of_channel",
+    "question": "How much was spent on paid search ads for June 2026?",
+    "correct_sql": "SELECT round(sum(spend_inr), 2) AS spend_inr FROM marketing_daily WHERE channel = 'paid_search' AND day BETWEEN '2026-06-01' AND '2026-06-30'",
+    "small model, untrained": {
+      "mark": "correct",
+      "sql": "SELECT SUM(m.spend_inr) FROM marketing_daily AS m WHERE m.channel = 'paid_search' AND EXTRACT(YEAR FROM m.day) = 2026 AND EXTRACT(MONTH FROM m.day) = 6"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT round(sum(spend_inr), 2) AS spend_inr FROM marketing_daily WHERE channel = 'paid_search' AND day BETWEEN '2026-06-01' AND '2026-06-30'"
+    }
+  },
+  {
+    "id": "known_type_0021",
+    "type": "top_brands",
+    "question": "Top 5 brands by gross revenue for June 2026.",
+    "correct_sql": "SELECT p.brand, round(sum(i.line_total), 2) AS gross_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN products p ON p.product_id = i.product_id WHERE o.status = 'completed' AND o.order_ts >= '2026-06-01' AND o.order_ts < '2026-07-01' GROUP BY p.brand ORDER BY gross_revenue DESC LIMIT 5",
+    "small model, untrained": {
+      "mark": "correct",
+      "sql": "SELECT \n    p.brand,\n    SUM(oi.line_total) AS total_revenue\nFROM \n    products p\nJOIN \n    order_items oi ON p.product_id = oi.product_id\nJOIN \n    orders o ON oi.order_id = o.order_id\nWHERE \n    o.order_ts >= '2026-06-01' AND o.order_ts < '2026-07-01'\nAND \n    o.status = 'completed'\nGROUP BY \n    p.brand\nORDER BY \n    total_revenue DESC\nLIMIT 5;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT p.brand, round(sum(i.line_total), 2) AS gross_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN products p ON p.product_id = i.product_id WHERE o.status = 'completed' AND o.order_ts >= '2026-06-01' AND o.order_ts < '2026-07-01' GROUP BY p.brand ORDER BY gross_revenue DESC LIMIT 5"
+    }
+  },
+  {
+    "id": "known_type_0022",
+    "type": "top_products",
+    "question": "Top 3 products in Beauty by units sold during June 2026, with the number of units.",
+    "correct_sql": "SELECT p.name, sum(i.quantity) AS units FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN products p ON p.product_id = i.product_id WHERE o.status = 'completed' AND p.category = 'Beauty' AND o.order_ts >= '2026-06-01' AND o.order_ts < '2026-07-01' GROUP BY p.product_id, p.name ORDER BY units DESC LIMIT 3",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: column oi.order_status does not exist.",
+      "sql": "SELECT \n    p.name AS product_name,\n    SUM(oi.quantity) AS total_units_sold\nFROM \n    products p\nJOIN \n    order_items oi ON p.product_id = oi.product_id\nWHERE \n    p.category = 'Beauty'\n    AND oi.order_status = 'completed'\n    AND EXTRACT(MONTH FROM oi.order_ts) = 6\n    AND EXTRACT(YEAR FROM oi.order_ts) = 2026\nGROUP BY \n    p.name\nORDER BY \n    total_units_sold DESC\nLIMIT 3;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT p.name, sum(i.quantity) AS units FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN products p ON p.product_id = i.product_id WHERE o.status = 'completed' AND p.category = 'Beauty' AND o.order_ts >= '2026-06-01' AND o.order_ts < '2026-07-01' GROUP BY p.product_id, p.name ORDER BY units DESC LIMIT 3"
+    }
+  },
+  {
+    "id": "known_type_0023",
+    "type": "units_of_brand",
+    "question": "How many units of Khelo products were sold in May 2026?",
+    "correct_sql": "SELECT sum(i.quantity) AS units FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN products p ON p.product_id = i.product_id WHERE o.status = 'completed' AND p.brand = 'Khelo' AND o.order_ts >= '2026-05-01' AND o.order_ts < '2026-06-01'",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "SELECT SUM(order_items.quantity) AS total_units_sold\nFROM order_items\nJOIN orders ON order_items.order_id = orders.order_id\nJOIN products ON order_items.product_id = products.product_id\nWHERE products.name = 'Khelo'\nAND EXTRACT(MONTH FROM orders.order_ts) = 5\nAND EXTRACT(YEAR FROM orders.order_ts) = 2026"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT sum(i.quantity) AS units FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN products p ON p.product_id = i.product_id WHERE o.status = 'completed' AND p.brand = 'Khelo' AND o.order_ts >= '2026-05-01' AND o.order_ts < '2026-06-01'"
+    }
+  },
+  {
+    "id": "known_type_0024",
+    "type": "active_customers",
+    "question": "How many customers of each segment placed an order in March 2026?",
+    "correct_sql": "SELECT c.segment, count(DISTINCT o.customer_id) AS customers FROM orders o JOIN customers c ON c.customer_id = o.customer_id WHERE o.order_ts >= '2026-03-01' AND o.order_ts < '2026-04-01' GROUP BY c.segment",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "SELECT \n    customers.segment,\n    COUNT(DISTINCT orders.order_id) AS order_count\nFROM \n    customers\nJOIN \n    orders ON customers.customer_id = orders.customer_id\nWHERE \n    EXTRACT(MONTH FROM orders.order_ts) = 3 AND EXTRACT(YEAR FROM orders.order_ts) = 2026\nGROUP BY \n    customers.segment;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT c.segment, count(DISTINCT o.customer_id) AS customers FROM orders o JOIN customers c ON c.customer_id = o.customer_id WHERE o.order_ts >= '2026-03-01' AND o.order_ts < '2026-04-01' GROUP BY c.segment"
+    }
+  },
+  {
+    "id": "known_type_0025",
+    "type": "checkout_conversion",
+    "question": "What percentage of started checkouts on web became placed orders during April 2026?",
+    "correct_sql": "SELECT round(100.0 * sum(orders_placed) / sum(checkout_started), 2) AS checkout_conversion_pct FROM web_funnel_daily WHERE platform = 'web' AND day BETWEEN '2026-04-01' AND '2026-04-30'",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "SELECT \n    (SUM(CASE WHEN T1.checkout_started IS NOT NULL THEN 1 ELSE 0 END) * 100.0 / SUM(T1.sessions)) AS checkout_conversion_percentage\nFROM \n    web_funnel_daily AS T1\nWHERE \n    T1.day BETWEEN '2026-04-01' AND '2026-04-30';"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT round(100.0 * sum(orders_placed) / sum(checkout_started), 2) AS checkout_conversion_pct FROM web_funnel_daily WHERE platform = 'web' AND day BETWEEN '2026-04-01' AND '2026-04-30'"
+    }
+  },
+  {
+    "id": "known_type_0026",
+    "type": "compare_orders",
+    "question": "Compare completed orders by traffic source for 2026-03-05 to 2026-04-01 (before) with 2026-04-02 to 2026-04-29 (after).",
+    "correct_sql": "SELECT o.traffic_source, count(*) FILTER (WHERE o.order_ts >= '2026-03-05' AND o.order_ts < '2026-04-02') AS before_orders, count(*) FILTER (WHERE o.order_ts >= '2026-04-02' AND o.order_ts < '2026-04-30') AS after_orders FROM orders o WHERE o.status = 'completed' AND o.order_ts >= '2026-03-05' AND o.order_ts < '2026-04-30' GROUP BY o.traffic_source",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: column p.completed_orders_after does not exist. Hint: Perhaps you meant to reference the column \"pp.completed_orders_after\".",
+      "sql": "WITH pre_2026 AS (\n    SELECT \n        t1.traffic_source,\n        COUNT(DISTINCT t1.order_id) AS completed_orders_before\n    FROM \n        orders t1\n    JOIN \n        web_funnel_daily t2 ON t1.order_ts BETWEEN t2.day AND t2.day + INTERVAL '1 month'\n    WHERE \n        t1.status = 'completed'\n        AND t2.platform = 'web'\n        AND t2.traffic_source IS NOT NULL\n    GROUP BY \n        t1.traffic_source\n),\npost_2026 AS (\n    SELECT \n        t1.traffic_source,\n        COUNT(DISTINCT t1.order_id) AS completed_orders_after\n    FROM \n        orders t1\n    JOIN \n        web_funnel_daily t2 ON t1.order_ts BETWEEN t2.day AND t2.day + INTERVAL '1 month'\n    WHERE \n        t1.status = 'completed'\n        AND t2.platform = 'web'\n        AND t2.traffic_source IS NOT NULL\n    GROUP BY \n        t1.traffic_source\n)\nSELECT \n    p.traffic_source,\n    p.completed_orders_before,\n    p.completed_orders_after,\n    ROUND((p.completed_orders_after - p.completed_orders_before) / p.completed_orders_before * 100, 2) AS percentage_increase\nFROM \n    pre_2026 p\nJOIN \n    post_2026 pp ON p.traffic_source = pp.traffic_source;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT o.traffic_source, count(*) FILTER (WHERE o.order_ts >= '2026-03-05' AND o.order_ts < '2026-04-02') AS before_orders, count(*) FILTER (WHERE o.order_ts >= '2026-04-02' AND o.order_ts < '2026-04-30') AS after_orders FROM orders o WHERE o.status = 'completed' AND o.order_ts >= '2026-03-05' AND o.order_ts < '2026-04-30' GROUP BY o.traffic_source"
+    }
+  },
+  {
+    "id": "known_type_0027",
+    "type": "compare_revenue",
+    "question": "Compare gross revenue by brand for 2026-01-30 to 2026-02-26 (before) with 2026-02-27 to 2026-03-26 (after).",
+    "correct_sql": "SELECT p.brand, round(sum(i.line_total) FILTER (WHERE o.order_ts >= '2026-01-30' AND o.order_ts < '2026-02-27'), 2) AS before_revenue, round(sum(i.line_total) FILTER (WHERE o.order_ts >= '2026-02-27' AND o.order_ts < '2026-03-27'), 2) AS after_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN products p ON p.product_id = i.product_id WHERE o.status = 'completed' AND o.order_ts >= '2026-01-30' AND o.order_ts < '2026-03-27' GROUP BY p.brand",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: syntax error at end of input.",
+      "sql": "WITH \n  filtered_orders AS (\n    SELECT \n      o.order_id,\n      o.customer_id,\n      o.order_ts,\n      o.status,\n      o.platform,\n      o.traffic_source,\n      o.payment_method,\n      o.warehouse_id,\n      o.promised_date,\n      o.delivered_date,\n      oi.quantity,\n      oi.unit_price,\n      oi.discount_pct,\n      oi.line_total,\n      ph.price AS current_price,\n      ph.valid_from AS price_valid_from\n    FROM \n      orders o\n    JOIN \n      order_items oi ON o.order_id = oi.order_id\n    JOIN \n      price_history ph ON oi.product_id = ph.product_id\n    WHERE \n      o.order_ts >= '2026-01-30'\n      AND o.order_ts < '2026-02-26'\n      AND o.status = 'completed'\n  ),\n  before_revenue AS (\n    SELECT \n      p.brand,\n      SUM(oi.line_total) AS total_revenue\n    FROM \n      filtered_orders fo\n    JOIN \n      products p ON fo.product_id = p.product_id\n    GROUP BY \n      p.brand\n  ),\n  after_revenue AS (\n    SELECT \n      p.brand,\n      SUM(oi.line_total) AS total_revenue\n    FROM \n      filtered_orders fo\n    JOIN \n      products p ON fo.product_id = p.product_id\n    WHERE \n      fo.order_ts >= '2026-02-27'\n      AND fo.order_ts < '2026-03-26'\n      AND fo.status = 'completed'\n    GROUP BY \n      p.brand\n  )\nSELECT \n  br.brand,\n  ROUND((ar.total_revenue - br.total_revenue) / br.total_revenue * 100, 2) AS percentage_change\nFROM \n  before_revenue br\nJOIN \n  after_revenue"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT p.brand, round(sum(i.line_total) FILTER (WHERE o.order_ts >= '2026-01-30' AND o.order_ts < '2026-02-27'), 2) AS before_revenue, round(sum(i.line_total) FILTER (WHERE o.order_ts >= '2026-02-27' AND o.order_ts < '2026-03-27'), 2) AS after_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN products p ON p.product_id = i.product_id WHERE o.status = 'completed' AND o.order_ts >= '2026-01-30' AND o.order_ts < '2026-03-27' GROUP BY p.brand"
+    }
+  },
+  {
+    "id": "known_type_0028",
+    "type": "compare_spend",
+    "question": "Compare marketing spend by channel for 2026-04-13 to 2026-05-10 (before) with 2026-05-11 to 2026-06-07 (after).",
+    "correct_sql": "SELECT channel, round(sum(spend_inr) FILTER (WHERE day >= '2026-04-13' AND day < '2026-05-11'), 2) AS before_spend, round(sum(spend_inr) FILTER (WHERE day >= '2026-05-11' AND day < '2026-06-08'), 2) AS after_spend FROM marketing_daily WHERE day >= '2026-04-13' AND day < '2026-06-08' GROUP BY channel",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: column o.spend_inr does not exist. Hint: Perhaps you meant to reference the column \"m.spend_inr\".",
+      "sql": "SELECT \n    m.channel,\n    SUM(m.spend_inr) AS total_spend_before,\n    SUM(m.spend_inr) - SUM(o.spend_inr) AS total_spend_after,\n    (SUM(m.spend_inr) - SUM(o.spend_inr)) * 100 / SUM(m.spend_inr) AS percentage_change\nFROM \n    marketing_daily m\nJOIN \n    orders o ON m.day = o.order_ts AND m.channel = o.platform\nWHERE \n    m.day BETWEEN '2026-04-13' AND '2026-05-10'\nGROUP BY \n    m.channel;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT channel, round(sum(spend_inr) FILTER (WHERE day >= '2026-04-13' AND day < '2026-05-11'), 2) AS before_spend, round(sum(spend_inr) FILTER (WHERE day >= '2026-05-11' AND day < '2026-06-08'), 2) AS after_spend FROM marketing_daily WHERE day >= '2026-04-13' AND day < '2026-06-08' GROUP BY channel"
+    }
+  },
+  {
+    "id": "known_type_0029",
+    "type": "competitor_price",
+    "question": "Average rival price by category, weeks starting for March 2026.",
+    "correct_sql": "SELECT p.category, round(avg(c.price), 2) AS avg_competitor_price FROM competitor_prices c JOIN products p ON p.product_id = c.product_id WHERE c.week_start BETWEEN '2026-03-01' AND '2026-03-31' GROUP BY p.category",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "SELECT \n    p.category,\n    AVG(cp.price) AS average_rival_price\nFROM \n    products p\nJOIN \n    competitor_prices cp ON p.product_id = cp.product_id\nWHERE \n    cp.week_start >= '2026-03-01'\nGROUP BY \n    p.category;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT p.category, round(avg(c.price), 2) AS avg_competitor_price FROM competitor_prices c JOIN products p ON p.product_id = c.product_id WHERE c.week_start BETWEEN '2026-03-01' AND '2026-03-31' GROUP BY p.category"
+    }
+  },
+  {
+    "id": "known_type_0030",
+    "type": "cost_per_click",
+    "question": "What was the cost per click of each marketing channel in February 2026?",
+    "correct_sql": "SELECT channel, round(sum(spend_inr) / sum(clicks), 2) AS cost_per_click FROM marketing_daily WHERE day BETWEEN '2026-02-01' AND '2026-02-28' GROUP BY channel",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: column \"order_ts\" does not exist.",
+      "sql": "SELECT \n    channel,\n    spend_inr,\n    clicks,\n    (spend_inr::numeric / clicks) AS cost_per_click\nFROM \n    marketing_daily\nWHERE \n    EXTRACT(MONTH FROM order_ts) = 2 AND EXTRACT(YEAR FROM order_ts) = 2026;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT channel, round(sum(spend_inr) / sum(clicks), 2) AS cost_per_click FROM marketing_daily WHERE day BETWEEN '2026-02-01' AND '2026-02-28' GROUP BY channel"
+    }
+  },
+  {
+    "id": "known_type_0031",
+    "type": "daily_orders",
+    "question": "Show the number of completed orders per day from 2026-03-03 to 2026-03-09.",
+    "correct_sql": "SELECT o.order_ts::date AS day, count(*) AS orders FROM orders o WHERE o.status = 'completed' AND o.order_ts >= '2026-03-03' AND o.order_ts < '2026-03-10' GROUP BY 1 ORDER BY 1",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "SELECT \n    EXTRACT(day FROM order_ts) AS day,\n    COUNT(DISTINCT order_id) AS completed_orders\nFROM \n    orders\nWHERE \n    order_ts >= '2026-03-03'\nAND \n    order_ts < '2026-03-10'\nAND \n    status = 'completed'\nGROUP BY \n    EXTRACT(day FROM order_ts)\nORDER BY \n    day;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT o.order_ts::date AS day, count(*) AS orders FROM orders o WHERE o.status = 'completed' AND o.order_ts >= '2026-03-03' AND o.order_ts < '2026-03-10' GROUP BY 1 ORDER BY 1"
+    }
+  },
+  {
+    "id": "known_type_0032",
+    "type": "late_deliveries",
+    "question": "Late delivery rate in percent for the Gurugram warehouse, orders placed during January 2026?",
+    "correct_sql": "SELECT round(100.0 * count(*) FILTER (WHERE o.delivered_date > o.promised_date) / count(*), 2) AS late_pct FROM orders o JOIN warehouses w ON w.warehouse_id = o.warehouse_id WHERE w.name = 'Gurugram' AND o.delivered_date IS NOT NULL AND o.order_ts >= '2026-01-01' AND o.order_ts < '2026-02-01'",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: division by zero.",
+      "sql": "SELECT \n    (COUNT(CASE WHEN T1.delivered_date IS NOT NULL THEN 1 ELSE NULL END) * 100.0 / COUNT(T1.order_id)) AS late_delivery_rate_percent\nFROM \n    orders AS T1\nJOIN \n    states AS T2 ON T1.warehouse_id = T2.warehouse_id\nWHERE \n    T2.state = 'Gurugram'\n    AND T1.order_ts >= '2026-01-01'\n    AND T1.order_ts < '2026-02-01';"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT round(100.0 * count(*) FILTER (WHERE o.delivered_date > o.promised_date) / count(*), 2) AS late_pct FROM orders o JOIN warehouses w ON w.warehouse_id = o.warehouse_id WHERE w.name = 'Gurugram' AND o.delivered_date IS NOT NULL AND o.order_ts >= '2026-01-01' AND o.order_ts < '2026-02-01'"
+    }
+  },
+  {
+    "id": "known_type_0033",
+    "type": "net_revenue",
+    "question": "Give the net revenue after refunds for April 2026.",
+    "correct_sql": "SELECT round((SELECT sum(i.line_total) FROM orders o JOIN order_items i ON i.order_id = o.order_id WHERE o.status = 'completed' AND o.order_ts >= '2026-04-01' AND o.order_ts < '2026-05-01') - (SELECT coalesce(sum(amount), 0) FROM refunds WHERE refund_date BETWEEN '2026-04-01' AND '2026-04-30'), 2) AS net_revenue",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "SELECT \n    SUM(CASE WHEN o.status = 'completed' THEN oi.line_total ELSE 0 END) AS net_revenue,\n    SUM(CASE WHEN r.refund_date IS NOT NULL THEN r.amount ELSE 0 END) AS refund_amount,\n    (SUM(CASE WHEN o.status = 'completed' THEN oi.line_total ELSE 0 END) - SUM(CASE WHEN r.refund_date IS NOT NULL THEN r.amount ELSE 0 END)) / SUM(CASE WHEN o.status = 'completed' THEN oi.line_total ELSE 0 END) * 100 AS refund_rate\nFROM \n    orders o\nLEFT JOIN \n    order_items oi ON o.order_id = oi.order_id\nLEFT JOIN \n    refunds r ON o.order_id = r.order_id\nWHERE \n    EXTRACT(MONTH FROM o.order_ts) = 4 AND EXTRACT(YEAR FROM o.order_ts) = 2026;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT round((SELECT sum(i.line_total) FROM orders o JOIN order_items i ON i.order_id = o.order_id WHERE o.status = 'completed' AND o.order_ts >= '2026-04-01' AND o.order_ts < '2026-05-01') - (SELECT coalesce(sum(amount), 0) FROM refunds WHERE refund_date BETWEEN '2026-04-01' AND '2026-04-30'), 2) AS net_revenue"
+    }
+  },
+  {
+    "id": "known_type_0034",
+    "type": "order_value",
+    "question": "What was the average order value on iOS for February 2026?",
+    "correct_sql": "SELECT round(sum(i.line_total) / count(DISTINCT o.order_id), 2) AS average_order_value FROM orders o JOIN order_items i ON i.order_id = o.order_id WHERE o.status = 'completed' AND o.platform = 'ios' AND o.order_ts >= '2026-02-01' AND o.order_ts < '2026-03-01'",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: column \"platform\" does not exist.",
+      "sql": "SELECT AVG(line_total) AS avg_order_value FROM order_items WHERE platform = 'ios' AND order_ts >= '2026-02-01' AND order_ts < '2026-03-01'"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT round(sum(i.line_total) / count(DISTINCT o.order_id), 2) AS average_order_value FROM orders o JOIN order_items i ON i.order_id = o.order_id WHERE o.status = 'completed' AND o.platform = 'ios' AND o.order_ts >= '2026-02-01' AND o.order_ts < '2026-03-01'"
+    }
+  },
+  {
+    "id": "known_type_0035",
+    "type": "orders_by_platform",
+    "question": "Number of orders by platform for June 2026, all statuses.",
+    "correct_sql": "SELECT o.platform, count(*) AS orders FROM orders o WHERE o.order_ts >= '2026-06-01' AND o.order_ts < '2026-07-01' GROUP BY o.platform",
+    "small model, untrained": {
+      "mark": "correct",
+      "sql": "SELECT \n    platform,\n    COUNT(DISTINCT order_id) AS total_orders\nFROM \n    orders\nWHERE \n    EXTRACT(MONTH FROM order_ts) = 6 AND EXTRACT(YEAR FROM order_ts) = 2026\nGROUP BY \n    platform;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT o.platform, count(*) AS orders FROM orders o WHERE o.order_ts >= '2026-06-01' AND o.order_ts < '2026-07-01' GROUP BY o.platform"
+    }
+  },
+  {
+    "id": "known_type_0036",
+    "type": "orders_by_status",
+    "question": "Count the orders with status completed during April 2026.",
+    "correct_sql": "SELECT count(*) AS orders FROM orders o WHERE o.status = 'completed' AND o.order_ts >= '2026-04-01' AND o.order_ts < '2026-05-01'",
+    "small model, untrained": {
+      "mark": "correct",
+      "sql": "SELECT COUNT(DISTINCT order_id) AS completed_orders_count\nFROM orders\nWHERE status = 'completed'\nAND EXTRACT(MONTH FROM order_ts) = 4\nAND EXTRACT(YEAR FROM order_ts) = 2026;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT count(*) AS orders FROM orders o WHERE o.status = 'completed' AND o.order_ts >= '2026-04-01' AND o.order_ts < '2026-05-01'"
+    }
+  },
+  {
+    "id": "known_type_0037",
+    "type": "out_of_stock",
+    "question": "How many different products were out of stock at the Bhubaneswar warehouse on at least one day in January 2026?",
+    "correct_sql": "SELECT count(DISTINCT v.product_id) AS products FROM inventory_daily v JOIN warehouses w ON w.warehouse_id = v.warehouse_id WHERE w.name = 'Bhubaneswar' AND v.units_on_hand = 0 AND v.day BETWEEN '2026-01-01' AND '2026-01-31'",
+    "small model, untrained": {
+      "mark": "correct",
+      "sql": "SELECT COUNT(DISTINCT p.product_id) FROM products p JOIN inventory_daily i ON p.product_id = i.product_id WHERE i.day BETWEEN '2026-01-01' AND '2026-01-31' AND i.warehouse_id = (SELECT warehouse_id FROM warehouses WHERE name = 'Bhubaneswar') AND i.units_on_hand = 0"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT count(DISTINCT v.product_id) AS products FROM inventory_daily v JOIN warehouses w ON w.warehouse_id = v.warehouse_id WHERE w.name = 'Bhubaneswar' AND v.units_on_hand = 0 AND v.day BETWEEN '2026-01-01' AND '2026-01-31'"
+    }
+  },
+  {
+    "id": "known_type_0038",
+    "type": "payment_failure",
+    "question": "What percentage of card orders on iOS had a failed payment in February 2026?",
+    "correct_sql": "SELECT round(100.0 * count(*) FILTER (WHERE o.status = 'payment_failed') / count(*), 2) AS failed_pct FROM orders o WHERE o.payment_method = 'card' AND o.platform = 'ios' AND o.order_ts >= '2026-02-01' AND o.order_ts < '2026-03-01'",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "SELECT \n    (SUM(CASE WHEN payment_method = 'card' THEN 1 ELSE 0 END) * 100 / COUNT(order_id)) AS percentage_of_card_orders_with_failed_payment\nFROM \n    orders\nWHERE \n    order_ts >= '2026-02-01'\n    AND order_ts < '2026-03-01'\n    AND platform = 'ios'\n    AND status IN ('completed', 'cancelled', 'payment_failed');"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT round(100.0 * count(*) FILTER (WHERE o.status = 'payment_failed') / count(*), 2) AS failed_pct FROM orders o WHERE o.payment_method = 'card' AND o.platform = 'ios' AND o.order_ts >= '2026-02-01' AND o.order_ts < '2026-03-01'"
+    }
+  },
+  {
+    "id": "known_type_0039",
+    "type": "price_on_day",
+    "question": "What was the average list price of Grocery products on 2026-01-05?",
+    "correct_sql": "SELECT round(avg(h.price), 2) AS avg_price FROM products p JOIN LATERAL (SELECT price FROM price_history x WHERE x.product_id = p.product_id AND x.valid_from <= '2026-01-05' ORDER BY x.valid_from DESC LIMIT 1) h ON true WHERE p.category = 'Grocery'",
+    "small model, untrained": {
+      "mark": "correct",
+      "sql": "SELECT AVG(price) FROM price_history WHERE product_id IN (SELECT product_id FROM products WHERE category = 'Grocery') AND valid_from <= '2026-01-05'"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT round(avg(h.price), 2) AS avg_price FROM products p JOIN LATERAL (SELECT price FROM price_history x WHERE x.product_id = p.product_id AND x.valid_from <= '2026-01-05' ORDER BY x.valid_from DESC LIMIT 1) h ON true WHERE p.category = 'Grocery'"
+    }
+  },
+  {
+    "id": "known_type_0040",
+    "type": "refunds_by_category",
+    "question": "What was the total refund amount for each category for March 2026?",
+    "correct_sql": "SELECT p.category, round(sum(r.amount), 2) AS refund_amount FROM refunds r JOIN products p ON p.product_id = r.product_id WHERE r.refund_date BETWEEN '2026-03-01' AND '2026-03-31' GROUP BY p.category ORDER BY refund_amount DESC",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "SELECT \n    p.category,\n    SUM(r.amount) AS total_refund_amount\nFROM \n    refunds r\nJOIN \n    order_items oi ON r.order_id = oi.order_id\nJOIN \n    products p ON oi.product_id = p.product_id\nWHERE \n    EXTRACT(MONTH FROM r.refund_date) = 3 AND EXTRACT(YEAR FROM r.refund_date) = 2026\nGROUP BY \n    p.category;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT p.category, round(sum(r.amount), 2) AS refund_amount FROM refunds r JOIN products p ON p.product_id = r.product_id WHERE r.refund_date BETWEEN '2026-03-01' AND '2026-03-31' GROUP BY p.category ORDER BY refund_amount DESC"
+    }
+  },
+  {
+    "id": "known_type_0041",
+    "type": "refunds_by_reason",
+    "question": "How many refunds were there for each reason during May 2026?",
+    "correct_sql": "SELECT reason, count(*) AS refunds FROM refunds WHERE refund_date BETWEEN '2026-05-01' AND '2026-05-31' GROUP BY reason ORDER BY refunds DESC",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "SELECT \n    r.reason,\n    COUNT(r.refund_id) AS refund_count\nFROM \n    refunds r\nJOIN \n    order_items oi ON r.order_id = oi.order_id\nWHERE \n    EXTRACT(MONTH FROM r.refund_date) = 5 AND EXTRACT(YEAR FROM r.refund_date) = 2026\nGROUP BY \n    r.reason;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT reason, count(*) AS refunds FROM refunds WHERE refund_date BETWEEN '2026-05-01' AND '2026-05-31' GROUP BY reason ORDER BY refunds DESC"
+    }
+  },
+  {
+    "id": "known_type_0042",
+    "type": "revenue_by_category",
+    "question": "Show sales by product category for March 2026.",
+    "correct_sql": "SELECT p.category, round(sum(i.line_total), 2) AS gross_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN products p ON p.product_id = i.product_id WHERE o.status = 'completed' AND o.order_ts >= '2026-03-01' AND o.order_ts < '2026-04-01' GROUP BY p.category ORDER BY gross_revenue DESC",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: missing FROM-clause entry for table \"i\".",
+      "sql": "SELECT \n    p.category AS product_category,\n    SUM(oi.quantity * oi.unit_price) AS total_revenue,\n    COUNT(DISTINCT o.order_id) AS number_of_orders,\n    (SUM(oi.quantity * oi.unit_price) / SUM(CASE WHEN i.units_on_hand = 0 THEN oi.quantity ELSE 1 END)) * 100 AS stock_out_percentage\nFROM \n    products p\nJOIN \n    order_items oi ON p.product_id = oi.product_id\nJOIN \n    orders o ON oi.order_id = o.order_id\nWHERE \n    o.order_ts >= '2026-03-01' AND o.order_ts < '2026-04-01'\nGROUP BY \n    p.category;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT p.category, round(sum(i.line_total), 2) AS gross_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN products p ON p.product_id = i.product_id WHERE o.status = 'completed' AND o.order_ts >= '2026-03-01' AND o.order_ts < '2026-04-01' GROUP BY p.category ORDER BY gross_revenue DESC"
+    }
+  },
+  {
+    "id": "known_type_0043",
+    "type": "sessions_by_platform",
+    "question": "How many sessions did each platform get during April 2026?",
+    "correct_sql": "SELECT platform, sum(sessions) AS sessions FROM web_funnel_daily WHERE day BETWEEN '2026-04-01' AND '2026-04-30' GROUP BY platform",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: column \"order_ts\" does not exist.",
+      "sql": "SELECT \n    platform,\n    SUM(sessions) AS total_sessions\nFROM \n    web_funnel_daily\nWHERE \n    EXTRACT(MONTH FROM order_ts) = 4 AND EXTRACT(YEAR FROM order_ts) = 2026\nGROUP BY \n    platform;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT platform, sum(sessions) AS sessions FROM web_funnel_daily WHERE day BETWEEN '2026-04-01' AND '2026-04-30' GROUP BY platform"
+    }
+  },
+  {
+    "id": "known_type_0044",
+    "type": "spend_of_channel",
+    "question": "What was the social marketing spend for January 2026?",
+    "correct_sql": "SELECT round(sum(spend_inr), 2) AS spend_inr FROM marketing_daily WHERE channel = 'social' AND day BETWEEN '2026-01-01' AND '2026-01-31'",
+    "small model, untrained": {
+      "mark": "correct",
+      "sql": "SELECT SUM(CASE WHEN channel = 'social' THEN spend_inr ELSE 0 END) AS total_social_spend FROM marketing_daily WHERE day BETWEEN '2026-01-01' AND '2026-01-31'"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT round(sum(spend_inr), 2) AS spend_inr FROM marketing_daily WHERE channel = 'social' AND day BETWEEN '2026-01-01' AND '2026-01-31'"
+    }
+  },
+  {
+    "id": "known_type_0045",
+    "type": "top_brands",
+    "question": "Which 3 brands earned the most gross revenue in June 2026, and how much?",
+    "correct_sql": "SELECT p.brand, round(sum(i.line_total), 2) AS gross_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN products p ON p.product_id = i.product_id WHERE o.status = 'completed' AND o.order_ts >= '2026-06-01' AND o.order_ts < '2026-07-01' GROUP BY p.brand ORDER BY gross_revenue DESC LIMIT 3",
+    "small model, untrained": {
+      "mark": "correct",
+      "sql": "SELECT \n    p.brand,\n    SUM(oi.line_total) AS total_revenue\nFROM \n    products p\nJOIN \n    order_items oi ON p.product_id = oi.product_id\nJOIN \n    orders o ON oi.order_id = o.order_id\nWHERE \n    o.order_ts >= '2026-06-01' AND o.order_ts < '2026-07-01'\nAND \n    o.status = 'completed'\nGROUP BY \n    p.brand\nORDER BY \n    total_revenue DESC\nLIMIT 3;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT p.brand, round(sum(i.line_total), 2) AS gross_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN products p ON p.product_id = i.product_id WHERE o.status = 'completed' AND o.order_ts >= '2026-06-01' AND o.order_ts < '2026-07-01' GROUP BY p.brand ORDER BY gross_revenue DESC LIMIT 3"
+    }
+  },
+  {
+    "id": "known_type_0046",
+    "type": "top_products",
+    "question": "Top 10 products in Electronics by units sold for February 2026, with the number of units.",
+    "correct_sql": "SELECT p.name, sum(i.quantity) AS units FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN products p ON p.product_id = i.product_id WHERE o.status = 'completed' AND p.category = 'Electronics' AND o.order_ts >= '2026-02-01' AND o.order_ts < '2026-03-01' GROUP BY p.product_id, p.name ORDER BY units DESC LIMIT 10",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "SELECT \n    p.name AS product_name,\n    SUM(oi.quantity) AS total_units_sold\nFROM \n    products p\nJOIN \n    order_items oi ON p.product_id = oi.product_id\nJOIN \n    orders o ON oi.order_id = o.order_id\nWHERE \n    o.platform = 'android'\n    AND o.status = 'completed'\n    AND o.order_ts >= '2026-02-01'\n    AND o.order_ts < '2026-03-01'\nGROUP BY \n    p.product_id\nORDER BY \n    total_units_sold DESC\nLIMIT 10;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT p.name, sum(i.quantity) AS units FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN products p ON p.product_id = i.product_id WHERE o.status = 'completed' AND p.category = 'Electronics' AND o.order_ts >= '2026-02-01' AND o.order_ts < '2026-03-01' GROUP BY p.product_id, p.name ORDER BY units DESC LIMIT 10"
+    }
+  },
+  {
+    "id": "known_type_0047",
+    "type": "units_of_brand",
+    "question": "Units sold for the brand Sprinta during June 2026?",
+    "correct_sql": "SELECT sum(i.quantity) AS units FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN products p ON p.product_id = i.product_id WHERE o.status = 'completed' AND p.brand = 'Sprinta' AND o.order_ts >= '2026-06-01' AND o.order_ts < '2026-07-01'",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: column o.delivery_date does not exist. Hint: Perhaps you meant to reference the column \"o.delivered_date\".",
+      "sql": "SELECT \n    SUM(CASE WHEN o.status = 'completed' THEN oi.quantity ELSE 0 END) AS units_sold,\n    p.name AS brand_name\nFROM \n    orders o\nJOIN \n    order_items oi ON o.order_id = oi.order_id\nJOIN \n    products p ON oi.product_id = p.product_id\nWHERE \n    o.platform = 'web'\n    AND o.traffic_source = 'organic'\n    AND o.payment_method = 'card'\n    AND o.delivered_date IS NOT NULL\n    AND o.delivery_date >= '2026-06-01'\n    AND o.delivery_date < '2026-07-01'\n    AND p.brand = 'Sprinta'\nGROUP BY \n    p.name;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT sum(i.quantity) AS units FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN products p ON p.product_id = i.product_id WHERE o.status = 'completed' AND p.brand = 'Sprinta' AND o.order_ts >= '2026-06-01' AND o.order_ts < '2026-07-01'"
+    }
+  },
+  {
+    "id": "known_type_0048",
+    "type": "active_customers",
+    "question": "Active customers by segment in March 2026?",
+    "correct_sql": "SELECT c.segment, count(DISTINCT o.customer_id) AS customers FROM orders o JOIN customers c ON c.customer_id = o.customer_id WHERE o.order_ts >= '2026-03-01' AND o.order_ts < '2026-04-01' GROUP BY c.segment",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "SELECT \n    c.segment,\n    COUNT(DISTINCT o.order_id) AS active_customers\nFROM \n    customers c\nJOIN \n    orders o ON c.customer_id = o.customer_id\nWHERE \n    EXTRACT(MONTH FROM o.order_ts) = 3 AND EXTRACT(YEAR FROM o.order_ts) = 2026\nGROUP BY \n    c.segment;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT c.segment, count(DISTINCT o.customer_id) AS customers FROM orders o JOIN customers c ON c.customer_id = o.customer_id WHERE o.order_ts >= '2026-03-01' AND o.order_ts < '2026-04-01' GROUP BY c.segment"
+    }
+  },
+  {
+    "id": "known_type_0049",
+    "type": "checkout_conversion",
+    "question": "Checkout conversion on web in May 2026, in percent?",
+    "correct_sql": "SELECT round(100.0 * sum(orders_placed) / sum(checkout_started), 2) AS checkout_conversion_pct FROM web_funnel_daily WHERE platform = 'web' AND day BETWEEN '2026-05-01' AND '2026-05-31'",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "SELECT \n    (SUM(CASE WHEN t1.platform = 'web' THEN 1 ELSE 0 END) * 100.0 / SUM(CASE WHEN t1.platform = 'web' THEN t1.sessions ELSE 0 END)) AS checkout_conversion_percent\nFROM \n    web_funnel_daily t1;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT round(100.0 * sum(orders_placed) / sum(checkout_started), 2) AS checkout_conversion_pct FROM web_funnel_daily WHERE platform = 'web' AND day BETWEEN '2026-05-01' AND '2026-05-31'"
+    }
+  },
+  {
+    "id": "new_type_0000",
+    "type": "new_average_discount",
+    "question": "What was the average discount percentage of items in each category, for completed orders for February 2026?",
+    "correct_sql": "SELECT p.category, round(avg(i.discount_pct), 2) AS avg_discount_pct FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN products p ON p.product_id = i.product_id WHERE o.status = 'completed' AND o.order_ts >= '2026-02-01' AND o.order_ts < '2026-03-01' GROUP BY p.category",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: column o.order_status does not exist.",
+      "sql": "SELECT \n    p.category,\n    AVG(o.discount_pct) AS avg_discount_percentage\nFROM \n    order_items o\nJOIN \n    products p ON o.product_id = p.product_id\nWHERE \n    o.order_status = 'completed'\n    AND EXTRACT(YEAR FROM o.order_ts) = 2026\n    AND EXTRACT(MONTH FROM o.order_ts) = 2\nGROUP BY \n    p.category;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT p.category, round(avg(i.discount_pct), 2) AS avg_discount_pct FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN products p ON p.product_id = i.product_id WHERE o.status = 'completed' AND o.order_ts >= '2026-02-01' AND o.order_ts < '2026-03-01' GROUP BY p.category"
+    }
+  },
+  {
+    "id": "new_type_0001",
+    "type": "new_best_day",
+    "question": "Which day had the highest gross revenue for March 2026, and how much was it?",
+    "correct_sql": "SELECT o.order_ts::date AS day, round(sum(i.line_total), 2) AS gross_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id WHERE o.status = 'completed' AND o.order_ts >= '2026-03-01' AND o.order_ts < '2026-04-01' GROUP BY 1 ORDER BY gross_revenue DESC LIMIT 1",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "SELECT \n    o.order_ts AS \"Order Date\",\n    SUM(oi.line_total) AS \"Gross Revenue\"\nFROM \n    orders o\nJOIN \n    order_items oi ON o.order_id = oi.order_id\nWHERE \n    o.order_ts >= '2026-03-01'\n    AND o.order_ts < '2026-04-01'\nGROUP BY \n    o.order_ts\nORDER BY \n    SUM(oi.line_total) DESC\nLIMIT 1;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT o.order_ts::date AS day, round(sum(i.line_total), 2) AS gross_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id WHERE o.status = 'completed' AND o.order_ts >= '2026-03-01' AND o.order_ts < '2026-04-01' GROUP BY 1 ORDER BY 2 DESC LIMIT 1"
+    }
+  },
+  {
+    "id": "new_type_0002",
+    "type": "new_delivery_by_state",
+    "question": "What was the average delivery time in days for each customer state, for orders placed during January 2026?",
+    "correct_sql": "SELECT c.state, round(avg(o.delivered_date - o.order_ts::date), 2) AS avg_days FROM orders o JOIN customers c ON c.customer_id = o.customer_id WHERE o.delivered_date IS NOT NULL AND o.order_ts >= '2026-01-01' AND o.order_ts < '2026-02-01' GROUP BY c.state",
+    "small model, untrained": {
+      "mark": "correct",
+      "sql": "SELECT \n    c.state,\n    AVG(T1.delivery_time) AS avg_delivery_time\nFROM \n    customers c\nJOIN \n    (\n        SELECT \n            o.customer_id,\n            T1.order_ts,\n            T1.delivered_date,\n            (T1.delivered_date - T1.order_ts::date) AS delivery_time\n        FROM \n            orders o\n        JOIN \n            (\n                SELECT \n                    order_id,\n                    order_ts,\n                    delivered_date\n                FROM \n                    orders\n                WHERE \n                    order_ts >= '2026-01-01' AND order_ts < '2026-02-01'\n            ) T1 ON o.order_id = T1.order_id\n        WHERE \n            o.status = 'completed'\n    ) T1 ON c.customer_id = T1.customer_id\nGROUP BY \n    c.state;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT state, round(avg(delivered_date::date - order_ts::date), 2) AS avg_delivery_days FROM orders o JOIN customers c ON c.customer_id = o.customer_id WHERE o.order_ts >= '2026-01-01' AND o.order_ts < '2026-02-01' GROUP BY state"
+    }
+  },
+  {
+    "id": "new_type_0003",
+    "type": "new_failure_by_method",
+    "question": "Compare the payment failure percentage by payment method, without cash on delivery, for 2026-02-15 to 2026-03-14 (before) with 2026-03-15 to 2026-04-11 (after).",
+    "correct_sql": "SELECT o.payment_method, round(100.0 * count(*) FILTER (WHERE o.status = 'payment_failed' AND o.order_ts >= '2026-02-15' AND o.order_ts < '2026-03-15') / count(*) FILTER (WHERE o.order_ts >= '2026-02-15' AND o.order_ts < '2026-03-15'), 2) AS before_failed_pct, round(100.0 * count(*) FILTER (WHERE o.status = 'payment_failed' AND o.order_ts >= '2026-03-15' AND o.order_ts < '2026-04-12') / count(*) FILTER (WHERE o.order_ts >= '2026-03-15' AND o.order_ts < '2026-04-12'), 2) AS after_failed_pct FROM orders o WHERE o.payment_method <> 'cod' AND o.order_ts >= '2026-02-15' AND o.order_ts < '2026-04-12' GROUP BY o.payment_method",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "WITH before AS (\n    SELECT \n        payment_method,\n        COUNT(CASE WHEN status = 'payment_failed' THEN 1 ELSE NULL END) / COUNT(*) * 100 AS payment_failure_rate\n    FROM \n        orders\n    WHERE \n        order_ts >= '2026-02-15' AND order_ts < '2026-03-14'\n        AND payment_method != 'cod'\n    GROUP BY \n        payment_method\n),\nafter AS (\n    SELECT \n        payment_method,\n        COUNT(CASE WHEN status = 'payment_failed' THEN 1 ELSE NULL END) / COUNT(*) * 100 AS payment_failure_rate\n    FROM \n        orders\n    WHERE \n        order_ts >= '2026-03-15' AND order_ts < '2026-04-11'\n        AND payment_method != 'cod'\n    GROUP BY \n        payment_method\n)\nSELECT \n    b.payment_method,\n    b.payment_failure_rate AS before_payment_failure_rate,\n    a.payment_failure_rate AS after_payment_failure_rate,\n    ROUND(b.payment_failure_rate - a.payment_failure_rate, 2) AS change_in_payment_failure_rate\nFROM \n    before b\nJOIN \n    after a ON b.payment_method = a.payment_method;"
+    },
+    "small model, tuned": {
+      "mark": "wrong result",
+      "sql": "SELECT p.payment_method, round(100.0 * count(*) FILTER (WHERE o.order_ts >= '2026-02-15' AND o.order_ts < '2026-03-15') / count(*), 2) AS before_pct, round(100.0 * count(*) FILTER (WHERE o.order_ts >= '2026-03-15' AND o.order_ts < '2026-04-12') / count(*), 2) AS after_pct FROM orders o JOIN LATERAL (SELECT payment_method FROM orders x WHERE x.order_id = o.order_id) p ON true WHERE o.status = 'payment_failed' AND o.order_ts >= '2026-02-15' AND o.order_ts < '2026-04-12' AND p.payment_method != 'cod' GROUP BY p.payment_method"
+    }
+  },
+  {
+    "id": "new_type_0004",
+    "type": "new_many_products",
+    "question": "How many completed orders contained more than one product for June 2026?",
+    "correct_sql": "SELECT count(*) AS orders FROM (SELECT o.order_id FROM orders o JOIN order_items i ON i.order_id = o.order_id WHERE o.status = 'completed' AND o.order_ts >= '2026-06-01' AND o.order_ts < '2026-07-01' GROUP BY o.order_id HAVING count(*) > 1) t",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "SELECT COUNT(DISTINCT o.order_id) AS num_orders\nFROM orders o\nJOIN order_items oi ON o.order_id = oi.order_id\nWHERE o.order_ts >= '2026-06-01' AND o.order_ts < '2026-07-01'\nAND o.status = 'completed'\nGROUP BY o.order_id\nHAVING COUNT(DISTINCT oi.product_id) > 1;"
+    },
+    "small model, tuned": {
+      "mark": "error: PostgreSQL error: aggregate functions are not allowed in WHERE.",
+      "sql": "SELECT count(DISTINCT o.order_id) AS orders FROM orders o JOIN order_items i ON i.order_id = o.order_id WHERE o.status = 'completed' AND count(DISTINCT i.product_id) > 1 AND o.order_ts >= '2026-06-01' AND o.order_ts < '2026-07-01'"
+    }
+  },
+  {
+    "id": "new_type_0005",
+    "type": "new_share_of_source",
+    "question": "What percentage of all orders placed for April 2026 came from email?",
+    "correct_sql": "SELECT round(100.0 * count(*) FILTER (WHERE o.traffic_source = 'email') / count(*), 2) AS share_pct FROM orders o WHERE o.order_ts >= '2026-04-01' AND o.order_ts < '2026-05-01'",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: column t1.order_id does not exist.",
+      "sql": "SELECT \n    SUM(CASE WHEN T1.platform = 'web' AND T1.traffic_source = 'email' THEN 1 ELSE 0 END) * 100.0 / COUNT(T1.order_id) AS email_conversion_rate\nFROM \n    web_funnel_daily AS T1\nWHERE \n    EXTRACT(MONTH FROM T1.day) = 4 AND EXTRACT(YEAR FROM T1.day) = 2026"
+    },
+    "small model, tuned": {
+      "mark": "error: PostgreSQL error: function sum(boolean) does not exist. Hint: No function matches the given name and argument types. You might need to add explicit type casts.",
+      "sql": "SELECT round(100.0 * sum(orders.status = 'completed') / count(*), 2) AS completed_pct FROM orders WHERE order_ts >= '2026-04-01' AND order_ts < '2026-05-01' AND orders.traffic_source = 'email'"
+    }
+  },
+  {
+    "id": "new_type_0006",
+    "type": "new_stock_on_day",
+    "question": "How many units of stock did the Gurugram warehouse have on 2026-01-25, for each category?",
+    "correct_sql": "SELECT p.category, sum(v.units_on_hand) AS units FROM inventory_daily v JOIN products p ON p.product_id = v.product_id JOIN warehouses w ON w.warehouse_id = v.warehouse_id WHERE w.name = 'Gurugram' AND v.day = '2026-01-25' GROUP BY p.category",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: missing FROM-clause entry for table \"p\".",
+      "sql": "SELECT \n    w.name AS warehouse_name,\n    p.category AS product_category,\n    SUM(CASE WHEN oi.quantity > 0 THEN oi.quantity ELSE 0 END) AS units_sold\nFROM \n    warehouses w\nJOIN \n    inventory_daily id ON w.warehouse_id = id.warehouse_id\nJOIN \n    order_items oi ON id.product_id = oi.product_id\nWHERE \n    id.day = '2026-01-25'\nGROUP BY \n    w.name, p.category;"
+    },
+    "small model, tuned": {
+      "mark": "error: PostgreSQL error: column i.units does not exist.",
+      "sql": "SELECT p.category, sum(i.units) AS units FROM inventory_daily i JOIN products p ON p.product_id = i.product_id WHERE i.warehouse_id = (SELECT warehouse_id FROM warehouses WHERE name = 'Gurugram') AND i.day BETWEEN '2026-01-25' AND '2026-01-25' GROUP BY p.category"
+    }
+  },
+  {
+    "id": "new_type_0007",
+    "type": "new_top_customers",
+    "question": "Who were the 3 customers with the highest gross revenue during February 2026? Give the name and amount.",
+    "correct_sql": "SELECT c.name, round(sum(i.line_total), 2) AS gross_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN customers c ON c.customer_id = o.customer_id WHERE o.status = 'completed' AND o.order_ts >= '2026-02-01' AND o.order_ts < '2026-03-01' GROUP BY c.customer_id, c.name ORDER BY gross_revenue DESC LIMIT 3",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: column o.line_total does not exist.",
+      "sql": "SELECT c.name, SUM(o.line_total) AS total_revenue\nFROM customers c\nJOIN orders o ON c.customer_id = o.customer_id\nWHERE EXTRACT(MONTH FROM o.order_ts) = 2 AND EXTRACT(YEAR FROM o.order_ts) = 2026\nGROUP BY c.customer_id\nORDER BY total_revenue DESC\nLIMIT 3"
+    },
+    "small model, tuned": {
+      "mark": "wrong result",
+      "sql": "SELECT c.name, round(sum(i.line_total), 2) AS gross_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN customers c ON c.customer_id = o.customer_id WHERE o.order_ts >= '2026-02-01' AND o.order_ts < '2026-03-01' GROUP BY c.customer_id, c.name ORDER BY gross_revenue DESC LIMIT 3"
+    }
+  },
+  {
+    "id": "new_type_0008",
+    "type": "new_average_discount",
+    "question": "What was the average discount percentage of items in each category, for completed orders during February 2026?",
+    "correct_sql": "SELECT p.category, round(avg(i.discount_pct), 2) AS avg_discount_pct FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN products p ON p.product_id = i.product_id WHERE o.status = 'completed' AND o.order_ts >= '2026-02-01' AND o.order_ts < '2026-03-01' GROUP BY p.category",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: column o.order_status does not exist.",
+      "sql": "SELECT \n    p.category,\n    AVG(o.discount_pct) AS avg_discount_percentage\nFROM \n    order_items o\nJOIN \n    products p ON o.product_id = p.product_id\nWHERE \n    o.order_status = 'completed'\n    AND EXTRACT(MONTH FROM o.order_ts) = 2\n    AND EXTRACT(YEAR FROM o.order_ts) = 2026\nGROUP BY \n    p.category;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT p.category, round(avg(i.discount_pct), 2) AS avg_discount_pct FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN products p ON p.product_id = i.product_id WHERE o.status = 'completed' AND o.order_ts >= '2026-02-01' AND o.order_ts < '2026-03-01' GROUP BY p.category"
+    }
+  },
+  {
+    "id": "new_type_0009",
+    "type": "new_best_day",
+    "question": "Which day had the highest gross revenue for April 2026, and how much was it?",
+    "correct_sql": "SELECT o.order_ts::date AS day, round(sum(i.line_total), 2) AS gross_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id WHERE o.status = 'completed' AND o.order_ts >= '2026-04-01' AND o.order_ts < '2026-05-01' GROUP BY 1 ORDER BY gross_revenue DESC LIMIT 1",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "SELECT \n    o.order_ts AS day,\n    SUM(oi.line_total) AS gross_revenue\nFROM \n    orders o\nJOIN \n    order_items oi ON o.order_id = oi.order_id\nWHERE \n    o.order_ts >= '2026-04-01' AND o.order_ts < '2026-05-01'\nGROUP BY \n    o.order_ts\nORDER BY \n    gross_revenue DESC\nLIMIT 1;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT o.order_ts::date AS day, round(sum(i.line_total), 2) AS gross_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id WHERE o.status = 'completed' AND o.order_ts >= '2026-04-01' AND o.order_ts < '2026-05-01' GROUP BY 1 ORDER BY 2 DESC LIMIT 1"
+    }
+  },
+  {
+    "id": "new_type_0010",
+    "type": "new_delivery_by_state",
+    "question": "What was the average delivery time in days for each customer state, for orders placed in June 2026?",
+    "correct_sql": "SELECT c.state, round(avg(o.delivered_date - o.order_ts::date), 2) AS avg_days FROM orders o JOIN customers c ON c.customer_id = o.customer_id WHERE o.delivered_date IS NOT NULL AND o.order_ts >= '2026-06-01' AND o.order_ts < '2026-07-01' GROUP BY c.state",
+    "small model, untrained": {
+      "mark": "correct",
+      "sql": "SELECT \n    c.state,\n    AVG(T1.delivery_time) AS avg_delivery_time\nFROM \n    customers c\nJOIN \n    (\n        SELECT \n            o.customer_id,\n            T1.order_ts,\n            T1.delivered_date,\n            (T1.delivered_date - T1.order_ts::date) AS delivery_time\n        FROM \n            orders o\n        JOIN \n            (\n                SELECT \n                    order_id,\n                    order_ts,\n                    delivered_date\n                FROM \n                    orders\n                WHERE \n                    order_ts >= '2026-06-01' AND order_ts < '2026-07-01'\n            ) T1 ON o.order_id = T1.order_id\n    ) T1 ON c.customer_id = T1.customer_id\nWHERE \n    c.segment IN ('consumer', 'business')\nGROUP BY \n    c.state;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT state, round(avg(delivered_date::date - order_ts::date), 2) AS avg_delivery_days FROM orders o JOIN customers c ON c.customer_id = o.customer_id WHERE o.order_ts >= '2026-06-01' AND o.order_ts < '2026-07-01' GROUP BY state"
+    }
+  },
+  {
+    "id": "new_type_0011",
+    "type": "new_failure_by_method",
+    "question": "Compare the payment failure percentage by payment method, without cash on delivery, for 2026-03-03 to 2026-03-30 (before) with 2026-03-31 to 2026-04-27 (after).",
+    "correct_sql": "SELECT o.payment_method, round(100.0 * count(*) FILTER (WHERE o.status = 'payment_failed' AND o.order_ts >= '2026-03-03' AND o.order_ts < '2026-03-31') / count(*) FILTER (WHERE o.order_ts >= '2026-03-03' AND o.order_ts < '2026-03-31'), 2) AS before_failed_pct, round(100.0 * count(*) FILTER (WHERE o.status = 'payment_failed' AND o.order_ts >= '2026-03-31' AND o.order_ts < '2026-04-28') / count(*) FILTER (WHERE o.order_ts >= '2026-03-31' AND o.order_ts < '2026-04-28'), 2) AS after_failed_pct FROM orders o WHERE o.payment_method <> 'cod' AND o.order_ts >= '2026-03-03' AND o.order_ts < '2026-04-28' GROUP BY o.payment_method",
+    "small model, untrained": {
+      "mark": "error: Table payments AS p is not available. Use only: app_releases, calendar_events, competitor_prices, customers, inventory_daily, marketing_daily, order_items, orde",
+      "sql": "WITH before AS (\n    SELECT \n        p.payment_method,\n        COUNT(CASE WHEN o.status = 'payment_failed' THEN 1 ELSE NULL END) / COUNT(o.order_id) * 100 AS payment_failure_rate\n    FROM \n        orders o\n    JOIN \n        payments p ON o.payment_method = p.payment_method\n    WHERE \n        o.platform = 'web'\n        AND o.delivery_date IS NOT NULL\n        AND o.delivered_date <= '2026-03-30'\n        AND o.order_ts >= '2026-03-03'\n    GROUP BY \n        p.payment_method\n),\nafter AS (\n    SELECT \n        p.payment_method,\n        COUNT(CASE WHEN o.status = 'payment_failed' THEN 1 ELSE NULL END) / COUNT(o.order_id) * 100 AS payment_failure_rate\n    FROM \n        orders o\n    JOIN \n        payments p ON o.payment_method = p.payment_method\n    WHERE \n        o.platform = 'web'\n        AND o.delivery_date IS NOT NULL\n        AND o.delivered_date <= '2026-04-27'\n        AND o.order_ts >= '2026-03-31'\n    GROUP BY \n        p.payment_method\n)\nSELECT \n    b.payment_method,\n    b.payment_failure_rate AS before_payment_failure_rate,\n    a.payment_failure_rate AS after_payment_failure_rate,\n    ROUND(b.payment_failure_rate - a.payment_failure_rate, 2) AS difference_in_percentage\nFROM \n    before b\nJOIN \n    after a ON b.payment_method = a.payment_method;"
+    },
+    "small model, tuned": {
+      "mark": "wrong result",
+      "sql": "SELECT p.payment_method, round(100.0 * count(*) FILTER (WHERE o.order_ts >= '2026-03-03' AND o.order_ts < '2026-03-31') / count(*), 2) AS before_pct, round(100.0 * count(*) FILTER (WHERE o.order_ts >= '2026-03-31' AND o.order_ts < '2026-04-28') / count(*), 2) AS after_pct FROM orders o JOIN LATERAL (SELECT payment_method FROM orders x WHERE x.order_id = o.order_id LIMIT 1) p ON true WHERE o.status = 'payment_failed' AND o.order_ts >= '2026-03-03' AND o.order_ts < '2026-04-28' AND p.payment_method != 'cod' GROUP BY p.payment_method"
+    }
+  },
+  {
+    "id": "new_type_0012",
+    "type": "new_many_products",
+    "question": "How many completed orders contained more than one product in April 2026?",
+    "correct_sql": "SELECT count(*) AS orders FROM (SELECT o.order_id FROM orders o JOIN order_items i ON i.order_id = o.order_id WHERE o.status = 'completed' AND o.order_ts >= '2026-04-01' AND o.order_ts < '2026-05-01' GROUP BY o.order_id HAVING count(*) > 1) t",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "SELECT COUNT(DISTINCT o.order_id) AS num_orders\nFROM orders o\nJOIN order_items oi ON o.order_id = oi.order_id\nWHERE o.order_ts >= '2026-04-01' AND o.order_ts < '2026-05-01'\nAND o.status = 'completed'\nGROUP BY o.order_id\nHAVING COUNT(DISTINCT oi.product_id) > 1;"
+    },
+    "small model, tuned": {
+      "mark": "wrong result",
+      "sql": "SELECT count(DISTINCT o.order_id) AS orders FROM orders o JOIN order_items i ON i.order_id = o.order_id WHERE o.status = 'completed' AND o.order_ts >= '2026-04-01' AND o.order_ts < '2026-05-01' GROUP BY o.order_id HAVING count(DISTINCT i.product_id) > 1"
+    }
+  },
+  {
+    "id": "new_type_0013",
+    "type": "new_share_of_source",
+    "question": "What percentage of all orders placed during June 2026 came from organic?",
+    "correct_sql": "SELECT round(100.0 * count(*) FILTER (WHERE o.traffic_source = 'organic') / count(*), 2) AS share_pct FROM orders o WHERE o.order_ts >= '2026-06-01' AND o.order_ts < '2026-07-01'",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: column \"order_id\" does not exist.",
+      "sql": "SELECT \n    SUM(CASE WHEN traffic_source = 'organic' THEN 1 ELSE 0 END) * 100.0 / COUNT(order_id) AS organic_percentage\nFROM \n    web_funnel_daily\nWHERE \n    day BETWEEN '2026-06-01' AND '2026-06-30'"
+    },
+    "small model, tuned": {
+      "mark": "wrong result",
+      "sql": "SELECT round(100.0 * sum(orders_placed) / sum(sessions), 2) AS organic_pct FROM web_funnel_daily WHERE platform = 'web' AND day BETWEEN '2026-06-01' AND '2026-06-30'"
+    }
+  },
+  {
+    "id": "new_type_0014",
+    "type": "new_stock_on_day",
+    "question": "How many units of stock did the Bengaluru warehouse have on 2026-05-03, for each category?",
+    "correct_sql": "SELECT p.category, sum(v.units_on_hand) AS units FROM inventory_daily v JOIN products p ON p.product_id = v.product_id JOIN warehouses w ON w.warehouse_id = v.warehouse_id WHERE w.name = 'Bengaluru' AND v.day = '2026-05-03' GROUP BY p.category",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: missing FROM-clause entry for table \"p\".",
+      "sql": "SELECT \n    w.name AS warehouse_name,\n    p.category AS product_category,\n    SUM(CASE WHEN oi.quantity > 0 THEN oi.quantity ELSE 0 END) AS units_sold\nFROM \n    warehouses w\nJOIN \n    inventory_daily id ON w.warehouse_id = id.warehouse_id\nJOIN \n    order_items oi ON id.product_id = oi.product_id\nWHERE \n    id.day = '2026-05-03'\nGROUP BY \n    w.name, p.category;"
+    },
+    "small model, tuned": {
+      "mark": "error: PostgreSQL error: column i.units does not exist.",
+      "sql": "SELECT p.category, sum(i.units) AS units FROM inventory_daily i JOIN products p ON p.product_id = i.product_id WHERE i.warehouse_id = (SELECT warehouse_id FROM warehouses WHERE name = 'Bengaluru') AND i.day = '2026-05-03' GROUP BY p.category"
+    }
+  },
+  {
+    "id": "new_type_0015",
+    "type": "new_top_customers",
+    "question": "Who were the 3 customers with the highest gross revenue in June 2026? Give the name and amount.",
+    "correct_sql": "SELECT c.name, round(sum(i.line_total), 2) AS gross_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN customers c ON c.customer_id = o.customer_id WHERE o.status = 'completed' AND o.order_ts >= '2026-06-01' AND o.order_ts < '2026-07-01' GROUP BY c.customer_id, c.name ORDER BY gross_revenue DESC LIMIT 3",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: column o.line_total does not exist.",
+      "sql": "WITH RevenueByCustomer AS (\n    SELECT \n        c.name,\n        SUM(o.line_total) AS total_revenue\n    FROM \n        customers c\n    JOIN \n        orders o ON c.customer_id = o.customer_id\n    WHERE \n        EXTRACT(MONTH FROM o.order_ts) = 6 AND EXTRACT(YEAR FROM o.order_ts) = 2026\n    GROUP BY \n        c.customer_id, c.name\n),\nTopCustomers AS (\n    SELECT \n        name,\n        total_revenue,\n        RANK() OVER (ORDER BY total_revenue DESC) AS rank\n    FROM \n        RevenueByCustomer\n)\nSELECT \n    name,\n    total_revenue\nFROM \n    TopCustomers\nWHERE \n    rank <= 3;"
+    },
+    "small model, tuned": {
+      "mark": "wrong result",
+      "sql": "SELECT c.name, round(sum(i.line_total), 2) AS gross_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN customers c ON c.customer_id = o.customer_id WHERE o.order_ts >= '2026-06-01' AND o.order_ts < '2026-07-01' GROUP BY c.customer_id, c.name ORDER BY gross_revenue DESC LIMIT 3"
+    }
+  },
+  {
+    "id": "new_type_0016",
+    "type": "new_average_discount",
+    "question": "What was the average discount percentage of items in each category, for completed orders in January 2026?",
+    "correct_sql": "SELECT p.category, round(avg(i.discount_pct), 2) AS avg_discount_pct FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN products p ON p.product_id = i.product_id WHERE o.status = 'completed' AND o.order_ts >= '2026-01-01' AND o.order_ts < '2026-02-01' GROUP BY p.category",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: column o.order_status does not exist.",
+      "sql": "SELECT \n    p.category,\n    AVG(o.discount_pct) AS avg_discount_percentage\nFROM \n    order_items o\nJOIN \n    products p ON o.product_id = p.product_id\nWHERE \n    o.order_status = 'completed'\n    AND EXTRACT(YEAR FROM o.order_ts) = 2026\n    AND EXTRACT(MONTH FROM o.order_ts) = 1\nGROUP BY \n    p.category;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT p.category, round(avg(i.discount_pct), 2) AS avg_discount_pct FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN products p ON p.product_id = i.product_id WHERE o.status = 'completed' AND o.order_ts >= '2026-01-01' AND o.order_ts < '2026-02-01' GROUP BY p.category"
+    }
+  },
+  {
+    "id": "new_type_0017",
+    "type": "new_best_day",
+    "question": "Which day had the highest gross revenue in June 2026, and how much was it?",
+    "correct_sql": "SELECT o.order_ts::date AS day, round(sum(i.line_total), 2) AS gross_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id WHERE o.status = 'completed' AND o.order_ts >= '2026-06-01' AND o.order_ts < '2026-07-01' GROUP BY 1 ORDER BY gross_revenue DESC LIMIT 1",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: column o.delivery_date does not exist. Hint: Perhaps you meant to reference the column \"o.delivered_date\".",
+      "sql": "SELECT \n    o.order_ts AS day,\n    SUM(oi.line_total) AS gross_revenue\nFROM \n    orders o\nJOIN \n    order_items oi ON o.order_id = oi.order_id\nWHERE \n    o.platform = 'web'\n    AND o.delivery_date IS NOT NULL\n    AND o.payment_status = 'completed'\n    AND EXTRACT(MONTH FROM o.order_ts) = 6\n    AND EXTRACT(YEAR FROM o.order_ts) = 2026\nGROUP BY \n    o.order_ts\nORDER BY \n    gross_revenue DESC\nLIMIT 1;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT o.order_ts::date AS day, round(sum(i.line_total), 2) AS gross_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id WHERE o.status = 'completed' AND o.order_ts >= '2026-06-01' AND o.order_ts < '2026-07-01' GROUP BY 1 ORDER BY 2 DESC LIMIT 1"
+    }
+  },
+  {
+    "id": "new_type_0018",
+    "type": "new_delivery_by_state",
+    "question": "What was the average delivery time in days for each customer state, for orders placed during June 2026?",
+    "correct_sql": "SELECT c.state, round(avg(o.delivered_date - o.order_ts::date), 2) AS avg_days FROM orders o JOIN customers c ON c.customer_id = o.customer_id WHERE o.delivered_date IS NOT NULL AND o.order_ts >= '2026-06-01' AND o.order_ts < '2026-07-01' GROUP BY c.state",
+    "small model, untrained": {
+      "mark": "correct",
+      "sql": "SELECT \n    c.state,\n    AVG(T1.delivery_time) AS avg_delivery_time\nFROM \n    customers c\nJOIN \n    (\n        SELECT \n            o.customer_id,\n            T1.order_ts,\n            T1.delivered_date,\n            (T1.delivered_date - T1.order_ts::date) AS delivery_time\n        FROM \n            orders o\n        JOIN \n            (\n                SELECT \n                    order_id,\n                    order_ts,\n                    delivered_date\n                FROM \n                    orders\n                WHERE \n                    order_ts >= '2026-06-01' AND order_ts < '2026-07-01'\n            ) T1 ON o.order_id = T1.order_id\n        WHERE \n            o.status = 'completed'\n    ) T1 ON c.customer_id = T1.customer_id\nGROUP BY \n    c.state;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT state, round(avg(delivered_date::date - order_ts::date), 2) AS avg_delivery_days FROM orders o JOIN customers c ON c.customer_id = o.customer_id WHERE o.order_ts >= '2026-06-01' AND o.order_ts < '2026-07-01' GROUP BY state"
+    }
+  },
+  {
+    "id": "new_type_0019",
+    "type": "new_failure_by_method",
+    "question": "Compare the payment failure percentage by payment method, without cash on delivery, for 2026-03-24 to 2026-04-20 (before) with 2026-04-21 to 2026-05-18 (after).",
+    "correct_sql": "SELECT o.payment_method, round(100.0 * count(*) FILTER (WHERE o.status = 'payment_failed' AND o.order_ts >= '2026-03-24' AND o.order_ts < '2026-04-21') / count(*) FILTER (WHERE o.order_ts >= '2026-03-24' AND o.order_ts < '2026-04-21'), 2) AS before_failed_pct, round(100.0 * count(*) FILTER (WHERE o.status = 'payment_failed' AND o.order_ts >= '2026-04-21' AND o.order_ts < '2026-05-19') / count(*) FILTER (WHERE o.order_ts >= '2026-04-21' AND o.order_ts < '2026-05-19'), 2) AS after_failed_pct FROM orders o WHERE o.payment_method <> 'cod' AND o.order_ts >= '2026-03-24' AND o.order_ts < '2026-05-19' GROUP BY o.payment_method",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "WITH before AS (\n    SELECT \n        payment_method,\n        COUNT(*) / SUM(CASE WHEN status = 'payment_failed' THEN 1 ELSE 0 END) * 100 AS payment_failure_rate\n    FROM \n        orders\n    WHERE \n        order_ts >= '2026-03-24' AND order_ts < '2026-04-20'\n        AND payment_method != 'cod'\n    GROUP BY \n        payment_method\n),\nafter AS (\n    SELECT \n        payment_method,\n        COUNT(*) / SUM(CASE WHEN status = 'payment_failed' THEN 1 ELSE 0 END) * 100 AS payment_failure_rate\n    FROM \n        orders\n    WHERE \n        order_ts >= '2026-04-21' AND order_ts < '2026-05-18'\n        AND payment_method != 'cod'\n    GROUP BY \n        payment_method\n)\nSELECT \n    b.payment_method,\n    b.payment_failure_rate AS before_payment_failure_rate,\n    a.payment_failure_rate AS after_payment_failure_rate,\n    ROUND(b.payment_failure_rate - a.payment_failure_rate, 2) AS change_in_payment_failure_rate\nFROM \n    before b\nJOIN \n    after a ON b.payment_method = a.payment_method;"
+    },
+    "small model, tuned": {
+      "mark": "wrong result",
+      "sql": "SELECT p.payment_method, round(100.0 * count(*) FILTER (WHERE o.order_ts >= '2026-03-24' AND o.order_ts < '2026-04-21') / count(*), 2) AS before_pct, round(100.0 * count(*) FILTER (WHERE o.order_ts >= '2026-04-21' AND o.order_ts < '2026-05-19') / count(*), 2) AS after_pct FROM orders o JOIN LATERAL (SELECT payment_method FROM orders x WHERE x.order_id = o.order_id) p ON true WHERE o.status = 'payment_failed' AND o.order_ts >= '2026-03-24' AND o.order_ts < '2026-05-19' AND p.payment_method != 'cod' GROUP BY p.payment_method"
+    }
+  },
+  {
+    "id": "new_type_0020",
+    "type": "new_many_products",
+    "question": "How many completed orders contained more than one product in January 2026?",
+    "correct_sql": "SELECT count(*) AS orders FROM (SELECT o.order_id FROM orders o JOIN order_items i ON i.order_id = o.order_id WHERE o.status = 'completed' AND o.order_ts >= '2026-01-01' AND o.order_ts < '2026-02-01' GROUP BY o.order_id HAVING count(*) > 1) t",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "SELECT COUNT(DISTINCT o.order_id) AS num_orders\nFROM orders o\nJOIN order_items oi ON o.order_id = oi.order_id\nWHERE o.order_ts >= '2026-01-01' AND o.order_ts < '2026-02-01'\nAND o.status = 'completed'\nGROUP BY o.order_id\nHAVING COUNT(DISTINCT oi.product_id) > 1;"
+    },
+    "small model, tuned": {
+      "mark": "wrong result",
+      "sql": "SELECT count(DISTINCT o.order_id) AS orders FROM orders o JOIN order_items i ON i.order_id = o.order_id WHERE o.status = 'completed' AND o.order_ts >= '2026-01-01' AND o.order_ts < '2026-02-01' GROUP BY o.order_id HAVING count(DISTINCT i.product_id) > 1"
+    }
+  },
+  {
+    "id": "new_type_0021",
+    "type": "new_share_of_source",
+    "question": "What percentage of all orders placed for May 2026 came from direct?",
+    "correct_sql": "SELECT round(100.0 * count(*) FILTER (WHERE o.traffic_source = 'direct') / count(*), 2) AS share_pct FROM orders o WHERE o.order_ts >= '2026-05-01' AND o.order_ts < '2026-06-01'",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: column t1.order_id does not exist.",
+      "sql": "SELECT \n    SUM(CASE WHEN T1.platform = 'web' THEN 1 ELSE 0 END) * 100.0 / COUNT(T1.order_id) AS direct_percentage\nFROM \n    web_funnel_daily AS T1\nWHERE \n    T1.day BETWEEN '2026-05-01' AND '2026-05-31';"
+    },
+    "small model, tuned": {
+      "mark": "wrong result",
+      "sql": "SELECT round(100.0 * sum(orders_placed) / sum(sessions), 2) AS direct_pct FROM web_funnel_daily WHERE platform = 'web' AND day BETWEEN '2026-05-01' AND '2026-05-31'"
+    }
+  },
+  {
+    "id": "new_type_0022",
+    "type": "new_stock_on_day",
+    "question": "How many units of stock did the Gurugram warehouse have on 2026-02-23, for each category?",
+    "correct_sql": "SELECT p.category, sum(v.units_on_hand) AS units FROM inventory_daily v JOIN products p ON p.product_id = v.product_id JOIN warehouses w ON w.warehouse_id = v.warehouse_id WHERE w.name = 'Gurugram' AND v.day = '2026-02-23' GROUP BY p.category",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: missing FROM-clause entry for table \"p\".",
+      "sql": "SELECT \n    w.name AS warehouse_name,\n    p.category AS product_category,\n    SUM(CASE WHEN oi.quantity > 0 THEN oi.quantity ELSE 0 END) AS units_sold\nFROM \n    warehouses w\nJOIN \n    inventory_daily id ON w.warehouse_id = id.warehouse_id\nJOIN \n    order_items oi ON id.product_id = oi.product_id\nWHERE \n    id.day = '2026-02-23'\nGROUP BY \n    w.name, p.category;"
+    },
+    "small model, tuned": {
+      "mark": "error: PostgreSQL error: column i.units does not exist.",
+      "sql": "SELECT p.category, sum(i.units) AS units FROM inventory_daily i JOIN products p ON p.product_id = i.product_id WHERE i.warehouse_id = (SELECT warehouse_id FROM warehouses WHERE name = 'Gurugram') AND i.day BETWEEN '2026-02-23' AND '2026-02-23' GROUP BY p.category"
+    }
+  },
+  {
+    "id": "new_type_0023",
+    "type": "new_top_customers",
+    "question": "Who were the 5 customers with the highest gross revenue in March 2026? Give the name and amount.",
+    "correct_sql": "SELECT c.name, round(sum(i.line_total), 2) AS gross_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN customers c ON c.customer_id = o.customer_id WHERE o.status = 'completed' AND o.order_ts >= '2026-03-01' AND o.order_ts < '2026-04-01' GROUP BY c.customer_id, c.name ORDER BY gross_revenue DESC LIMIT 5",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: column o.line_total does not exist.",
+      "sql": "WITH monthly_revenue AS (\n    SELECT \n        c.name,\n        SUM(o.line_total) AS total_revenue\n    FROM \n        customers c\n    JOIN \n        orders o ON c.customer_id = o.customer_id\n    WHERE \n        EXTRACT(MONTH FROM o.order_ts) = 3 AND EXTRACT(YEAR FROM o.order_ts) = 2026\n    GROUP BY \n        c.customer_id, c.name\n),\ntop_customers AS (\n    SELECT \n        name,\n        total_revenue,\n        RANK() OVER (ORDER BY total_revenue DESC) AS rank\n    FROM \n        monthly_revenue\n)\nSELECT \n    name,\n    total_revenue\nFROM \n    top_customers\nWHERE \n    rank <= 5;"
+    },
+    "small model, tuned": {
+      "mark": "wrong result",
+      "sql": "SELECT c.name, round(sum(i.line_total), 2) AS gross_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN customers c ON c.customer_id = o.customer_id WHERE o.order_ts >= '2026-03-01' AND o.order_ts < '2026-04-01' GROUP BY c.customer_id, c.name ORDER BY gross_revenue DESC LIMIT 5"
+    }
+  },
+  {
+    "id": "new_type_0024",
+    "type": "new_average_discount",
+    "question": "What was the average discount percentage of items in each category, for completed orders during May 2026?",
+    "correct_sql": "SELECT p.category, round(avg(i.discount_pct), 2) AS avg_discount_pct FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN products p ON p.product_id = i.product_id WHERE o.status = 'completed' AND o.order_ts >= '2026-05-01' AND o.order_ts < '2026-06-01' GROUP BY p.category",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: column o.order_status does not exist.",
+      "sql": "SELECT \n    p.category,\n    AVG(o.discount_pct) AS avg_discount_percentage\nFROM \n    order_items o\nJOIN \n    products p ON o.product_id = p.product_id\nWHERE \n    o.order_status = 'completed'\n    AND EXTRACT(MONTH FROM o.order_ts) = 5\nGROUP BY \n    p.category;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT p.category, round(avg(i.discount_pct), 2) AS avg_discount_pct FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN products p ON p.product_id = i.product_id WHERE o.status = 'completed' AND o.order_ts >= '2026-05-01' AND o.order_ts < '2026-06-01' GROUP BY p.category"
+    }
+  },
+  {
+    "id": "new_type_0025",
+    "type": "new_best_day",
+    "question": "Which day had the highest gross revenue during May 2026, and how much was it?",
+    "correct_sql": "SELECT o.order_ts::date AS day, round(sum(i.line_total), 2) AS gross_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id WHERE o.status = 'completed' AND o.order_ts >= '2026-05-01' AND o.order_ts < '2026-06-01' GROUP BY 1 ORDER BY gross_revenue DESC LIMIT 1",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "SELECT \n    o.order_ts AS day,\n    SUM(oi.line_total) AS gross_revenue\nFROM \n    orders o\nJOIN \n    order_items oi ON o.order_id = oi.order_id\nWHERE \n    o.order_ts >= '2026-05-01' AND o.order_ts < '2026-06-01'\nGROUP BY \n    o.order_ts\nORDER BY \n    gross_revenue DESC\nLIMIT 1;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT o.order_ts::date AS day, round(sum(i.line_total), 2) AS gross_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id WHERE o.status = 'completed' AND o.order_ts >= '2026-05-01' AND o.order_ts < '2026-06-01' GROUP BY 1 ORDER BY 2 DESC LIMIT 1"
+    }
+  },
+  {
+    "id": "new_type_0026",
+    "type": "new_delivery_by_state",
+    "question": "What was the average delivery time in days for each customer state, for orders placed for January 2026?",
+    "correct_sql": "SELECT c.state, round(avg(o.delivered_date - o.order_ts::date), 2) AS avg_days FROM orders o JOIN customers c ON c.customer_id = o.customer_id WHERE o.delivered_date IS NOT NULL AND o.order_ts >= '2026-01-01' AND o.order_ts < '2026-02-01' GROUP BY c.state",
+    "small model, untrained": {
+      "mark": "correct",
+      "sql": "SELECT \n    c.state,\n    AVG(T1.delivery_time) AS avg_delivery_time\nFROM \n    customers c\nJOIN \n    (\n        SELECT \n            o.customer_id,\n            T1.order_ts,\n            T1.delivered_date,\n            (T1.delivered_date - T1.order_ts::date) AS delivery_time\n        FROM \n            orders o\n        JOIN \n            (\n                SELECT \n                    order_id,\n                    order_ts,\n                    delivered_date\n                FROM \n                    orders\n                WHERE \n                    order_ts >= '2026-01-01'\n                    AND order_ts < '2026-02-01'\n            ) T1 ON o.order_id = T1.order_id\n    ) T1 ON c.customer_id = T1.customer_id\nGROUP BY \n    c.state;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT state, round(avg(delivered_date::date - order_ts::date), 2) AS avg_delivery_days FROM orders o JOIN customers c ON c.customer_id = o.customer_id WHERE o.order_ts >= '2026-01-01' AND o.order_ts < '2026-02-01' GROUP BY state"
+    }
+  },
+  {
+    "id": "new_type_0027",
+    "type": "new_failure_by_method",
+    "question": "Compare the payment failure percentage by payment method, without cash on delivery, for 2026-03-12 to 2026-04-08 (before) with 2026-04-09 to 2026-05-06 (after).",
+    "correct_sql": "SELECT o.payment_method, round(100.0 * count(*) FILTER (WHERE o.status = 'payment_failed' AND o.order_ts >= '2026-03-12' AND o.order_ts < '2026-04-09') / count(*) FILTER (WHERE o.order_ts >= '2026-03-12' AND o.order_ts < '2026-04-09'), 2) AS before_failed_pct, round(100.0 * count(*) FILTER (WHERE o.status = 'payment_failed' AND o.order_ts >= '2026-04-09' AND o.order_ts < '2026-05-07') / count(*) FILTER (WHERE o.order_ts >= '2026-04-09' AND o.order_ts < '2026-05-07'), 2) AS after_failed_pct FROM orders o WHERE o.payment_method <> 'cod' AND o.order_ts >= '2026-03-12' AND o.order_ts < '2026-05-07' GROUP BY o.payment_method",
+    "small model, untrained": {
+      "mark": "error: Table payments AS p is not available. Use only: app_releases, calendar_events, competitor_prices, customers, inventory_daily, marketing_daily, order_items, orde",
+      "sql": "WITH before AS (\n    SELECT \n        p.payment_method,\n        COUNT(CASE WHEN o.status = 'payment_failed' THEN 1 ELSE NULL END) / COUNT(o.order_id) * 100 AS payment_failure_rate\n    FROM \n        orders o\n    JOIN \n        payments p ON o.payment_method = p.payment_method\n    WHERE \n        o.platform = 'web'\n        AND o.delivery_date IS NOT NULL\n        AND o.delivered_date <= '2026-04-08'\n        AND o.order_ts >= '2026-03-12'\n    GROUP BY \n        p.payment_method\n),\nafter AS (\n    SELECT \n        p.payment_method,\n        COUNT(CASE WHEN o.status = 'payment_failed' THEN 1 ELSE NULL END) / COUNT(o.order_id) * 100 AS payment_failure_rate\n    FROM \n        orders o\n    JOIN \n        payments p ON o.payment_method = p.payment_method\n    WHERE \n        o.platform = 'web'\n        AND o.delivery_date IS NOT NULL\n        AND o.delivered_date <= '2026-05-06'\n        AND o.order_ts >= '2026-04-09'\n    GROUP BY \n        p.payment_method\n)\nSELECT \n    b.payment_method,\n    b.payment_failure_rate AS before_payment_failure_rate,\n    a.payment_failure_rate AS after_payment_failure_rate,\n    ROUND(b.payment_failure_rate - a.payment_failure_rate, 2) AS difference_in_percentage\nFROM \n    before b\nJOIN \n    after a ON b.payment_method = a.payment_method\nWHERE \n    b.payment_method != 'cash_on_delivery';"
+    },
+    "small model, tuned": {
+      "mark": "wrong result",
+      "sql": "SELECT p.payment_method, round(100.0 * count(*) FILTER (WHERE o.order_ts >= '2026-03-12' AND o.order_ts < '2026-04-09') / count(*), 2) AS before_pct, round(100.0 * count(*) FILTER (WHERE o.order_ts >= '2026-04-09' AND o.order_ts < '2026-05-07') / count(*), 2) AS after_pct FROM orders o JOIN LATERAL (SELECT payment_method FROM orders x WHERE x.order_id = o.order_id) p ON true WHERE o.status = 'payment_failed' AND o.order_ts >= '2026-03-12' AND o.order_ts < '2026-05-07' AND p.payment_method != 'cod' GROUP BY p.payment_method"
+    }
+  },
+  {
+    "id": "new_type_0028",
+    "type": "new_many_products",
+    "question": "How many completed orders contained more than one product in May 2026?",
+    "correct_sql": "SELECT count(*) AS orders FROM (SELECT o.order_id FROM orders o JOIN order_items i ON i.order_id = o.order_id WHERE o.status = 'completed' AND o.order_ts >= '2026-05-01' AND o.order_ts < '2026-06-01' GROUP BY o.order_id HAVING count(*) > 1) t",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "SELECT COUNT(DISTINCT o.order_id) AS num_orders\nFROM orders o\nJOIN order_items oi ON o.order_id = oi.order_id\nWHERE o.order_ts >= '2026-05-01' AND o.order_ts < '2026-06-01'\nAND o.status = 'completed'\nGROUP BY o.order_id\nHAVING COUNT(DISTINCT oi.product_id) > 1;"
+    },
+    "small model, tuned": {
+      "mark": "wrong result",
+      "sql": "SELECT count(DISTINCT o.order_id) AS orders FROM orders o JOIN order_items i ON i.order_id = o.order_id WHERE o.status = 'completed' AND o.order_ts >= '2026-05-01' AND o.order_ts < '2026-06-01' GROUP BY o.order_id HAVING count(DISTINCT i.product_id) > 1"
+    }
+  },
+  {
+    "id": "new_type_0029",
+    "type": "new_share_of_source",
+    "question": "What percentage of all orders placed for May 2026 came from organic?",
+    "correct_sql": "SELECT round(100.0 * count(*) FILTER (WHERE o.traffic_source = 'organic') / count(*), 2) AS share_pct FROM orders o WHERE o.order_ts >= '2026-05-01' AND o.order_ts < '2026-06-01'",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: column \"order_id\" does not exist.",
+      "sql": "SELECT \n    SUM(CASE WHEN traffic_source = 'organic' THEN 1 ELSE 0 END) * 100.0 / COUNT(order_id) AS organic_percentage\nFROM \n    web_funnel_daily\nWHERE \n    day BETWEEN '2026-05-01' AND '2026-05-31'"
+    },
+    "small model, tuned": {
+      "mark": "wrong result",
+      "sql": "SELECT round(100.0 * sum(orders_placed) / sum(sessions), 2) AS organic_pct FROM web_funnel_daily WHERE platform = 'web' AND day BETWEEN '2026-05-01' AND '2026-05-31'"
+    }
+  },
+  {
+    "id": "new_type_0030",
+    "type": "new_stock_on_day",
+    "question": "How many units of stock did the Bhubaneswar warehouse have on 2026-02-20, for each category?",
+    "correct_sql": "SELECT p.category, sum(v.units_on_hand) AS units FROM inventory_daily v JOIN products p ON p.product_id = v.product_id JOIN warehouses w ON w.warehouse_id = v.warehouse_id WHERE w.name = 'Bhubaneswar' AND v.day = '2026-02-20' GROUP BY p.category",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: missing FROM-clause entry for table \"p\".",
+      "sql": "SELECT \n    w.name AS warehouse_name,\n    p.category AS product_category,\n    SUM(CASE WHEN oi.quantity > 0 THEN oi.quantity ELSE 0 END) AS units_sold\nFROM \n    warehouses w\nJOIN \n    inventory_daily id ON w.warehouse_id = id.warehouse_id\nJOIN \n    order_items oi ON id.product_id = oi.product_id\nWHERE \n    id.day = '2026-02-20'\nGROUP BY \n    w.name, p.category;"
+    },
+    "small model, tuned": {
+      "mark": "error: PostgreSQL error: column i.units does not exist.",
+      "sql": "SELECT p.category, sum(i.units) AS units FROM inventory_daily i JOIN products p ON p.product_id = i.product_id WHERE i.warehouse_id = (SELECT warehouse_id FROM warehouses WHERE name = 'Bhubaneswar') AND i.day BETWEEN '2026-02-20' AND '2026-02-20' GROUP BY p.category"
+    }
+  },
+  {
+    "id": "new_type_0031",
+    "type": "new_top_customers",
+    "question": "Who were the 5 customers with the highest gross revenue in February 2026? Give the name and amount.",
+    "correct_sql": "SELECT c.name, round(sum(i.line_total), 2) AS gross_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN customers c ON c.customer_id = o.customer_id WHERE o.status = 'completed' AND o.order_ts >= '2026-02-01' AND o.order_ts < '2026-03-01' GROUP BY c.customer_id, c.name ORDER BY gross_revenue DESC LIMIT 5",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: column o.line_total does not exist.",
+      "sql": "SELECT \n    c.name,\n    SUM(o.line_total) AS total_revenue\nFROM \n    customers c\nJOIN \n    orders o ON c.customer_id = o.customer_id\nWHERE \n    EXTRACT(MONTH FROM o.order_ts) = 2 AND EXTRACT(YEAR FROM o.order_ts) = 2026\nGROUP BY \n    c.customer_id, c.name\nORDER BY \n    total_revenue DESC\nLIMIT 5;"
+    },
+    "small model, tuned": {
+      "mark": "wrong result",
+      "sql": "SELECT c.name, round(sum(i.line_total), 2) AS gross_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN customers c ON c.customer_id = o.customer_id WHERE o.order_ts >= '2026-02-01' AND o.order_ts < '2026-03-01' GROUP BY c.customer_id, c.name ORDER BY gross_revenue DESC LIMIT 5"
+    }
+  },
+  {
+    "id": "new_type_0032",
+    "type": "new_average_discount",
+    "question": "What was the average discount percentage of items in each category, for completed orders in May 2026?",
+    "correct_sql": "SELECT p.category, round(avg(i.discount_pct), 2) AS avg_discount_pct FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN products p ON p.product_id = i.product_id WHERE o.status = 'completed' AND o.order_ts >= '2026-05-01' AND o.order_ts < '2026-06-01' GROUP BY p.category",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: column o.order_status does not exist.",
+      "sql": "SELECT \n    p.category,\n    AVG(o.discount_pct) AS avg_discount_percentage\nFROM \n    order_items o\nJOIN \n    products p ON o.product_id = p.product_id\nWHERE \n    o.order_status = 'completed'\n    AND EXTRACT(MONTH FROM o.order_ts) = 5\n    AND EXTRACT(YEAR FROM o.order_ts) = 2026\nGROUP BY \n    p.category;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT p.category, round(avg(i.discount_pct), 2) AS avg_discount_pct FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN products p ON p.product_id = i.product_id WHERE o.status = 'completed' AND o.order_ts >= '2026-05-01' AND o.order_ts < '2026-06-01' GROUP BY p.category"
+    }
+  },
+  {
+    "id": "new_type_0033",
+    "type": "new_best_day",
+    "question": "Which day had the highest gross revenue for June 2026, and how much was it?",
+    "correct_sql": "SELECT o.order_ts::date AS day, round(sum(i.line_total), 2) AS gross_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id WHERE o.status = 'completed' AND o.order_ts >= '2026-06-01' AND o.order_ts < '2026-07-01' GROUP BY 1 ORDER BY gross_revenue DESC LIMIT 1",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "SELECT \n    o.order_ts AS \"Order Date\",\n    SUM(oi.line_total) AS \"Gross Revenue\"\nFROM \n    orders o\nJOIN \n    order_items oi ON o.order_id = oi.order_id\nWHERE \n    o.order_ts >= '2026-06-01'\n    AND o.order_ts < '2026-07-01'\nGROUP BY \n    o.order_ts\nORDER BY \n    SUM(oi.line_total) DESC\nLIMIT 1;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT o.order_ts::date AS day, round(sum(i.line_total), 2) AS gross_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id WHERE o.status = 'completed' AND o.order_ts >= '2026-06-01' AND o.order_ts < '2026-07-01' GROUP BY 1 ORDER BY 2 DESC LIMIT 1"
+    }
+  },
+  {
+    "id": "new_type_0034",
+    "type": "new_delivery_by_state",
+    "question": "What was the average delivery time in days for each customer state, for orders placed for January 2026?",
+    "correct_sql": "SELECT c.state, round(avg(o.delivered_date - o.order_ts::date), 2) AS avg_days FROM orders o JOIN customers c ON c.customer_id = o.customer_id WHERE o.delivered_date IS NOT NULL AND o.order_ts >= '2026-01-01' AND o.order_ts < '2026-02-01' GROUP BY c.state",
+    "small model, untrained": {
+      "mark": "correct",
+      "sql": "SELECT \n    c.state,\n    AVG(T1.delivery_time) AS avg_delivery_time\nFROM \n    customers c\nJOIN \n    (\n        SELECT \n            o.customer_id,\n            T1.order_ts,\n            T1.delivered_date,\n            (T1.delivered_date - T1.order_ts::date) AS delivery_time\n        FROM \n            orders o\n        JOIN \n            (\n                SELECT \n                    order_id,\n                    order_ts,\n                    delivered_date\n                FROM \n                    orders\n                WHERE \n                    order_ts >= '2026-01-01'\n                    AND order_ts < '2026-02-01'\n            ) T1 ON o.order_id = T1.order_id\n    ) T1 ON c.customer_id = T1.customer_id\nGROUP BY \n    c.state;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT state, round(avg(delivered_date::date - order_ts::date), 2) AS avg_delivery_days FROM orders o JOIN customers c ON c.customer_id = o.customer_id WHERE o.order_ts >= '2026-01-01' AND o.order_ts < '2026-02-01' GROUP BY state"
+    }
+  },
+  {
+    "id": "new_type_0035",
+    "type": "new_failure_by_method",
+    "question": "Compare the payment failure percentage by payment method, without cash on delivery, for 2026-02-13 to 2026-03-12 (before) with 2026-03-13 to 2026-04-09 (after).",
+    "correct_sql": "SELECT o.payment_method, round(100.0 * count(*) FILTER (WHERE o.status = 'payment_failed' AND o.order_ts >= '2026-02-13' AND o.order_ts < '2026-03-13') / count(*) FILTER (WHERE o.order_ts >= '2026-02-13' AND o.order_ts < '2026-03-13'), 2) AS before_failed_pct, round(100.0 * count(*) FILTER (WHERE o.status = 'payment_failed' AND o.order_ts >= '2026-03-13' AND o.order_ts < '2026-04-10') / count(*) FILTER (WHERE o.order_ts >= '2026-03-13' AND o.order_ts < '2026-04-10'), 2) AS after_failed_pct FROM orders o WHERE o.payment_method <> 'cod' AND o.order_ts >= '2026-02-13' AND o.order_ts < '2026-04-10' GROUP BY o.payment_method",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "WITH before AS (\n    SELECT \n        payment_method,\n        COUNT(CASE WHEN status = 'payment_failed' THEN 1 ELSE NULL END) / COUNT(*) * 100 AS payment_failure_rate\n    FROM \n        orders\n    WHERE \n        order_ts >= '2026-02-13' AND order_ts < '2026-03-12'\n        AND payment_method != 'cod'\n    GROUP BY \n        payment_method\n),\nafter AS (\n    SELECT \n        payment_method,\n        COUNT(CASE WHEN status = 'payment_failed' THEN 1 ELSE NULL END) / COUNT(*) * 100 AS payment_failure_rate\n    FROM \n        orders\n    WHERE \n        order_ts >= '2026-03-13' AND order_ts < '2026-04-09'\n        AND payment_method != 'cod'\n    GROUP BY \n        payment_method\n)\nSELECT \n    b.payment_method,\n    b.payment_failure_rate AS before_payment_failure_rate,\n    a.payment_failure_rate AS after_payment_failure_rate,\n    ROUND(b.payment_failure_rate - a.payment_failure_rate, 2) AS change_in_payment_failure_rate\nFROM \n    before b\nJOIN \n    after a ON b.payment_method = a.payment_method;"
+    },
+    "small model, tuned": {
+      "mark": "wrong result",
+      "sql": "SELECT p.payment_method, round(100.0 * count(*) FILTER (WHERE o.order_ts >= '2026-02-13' AND o.order_ts < '2026-03-13') / count(*), 2) AS before_pct, round(100.0 * count(*) FILTER (WHERE o.order_ts >= '2026-03-13' AND o.order_ts < '2026-04-10') / count(*), 2) AS after_pct FROM orders o JOIN LATERAL (SELECT payment_method FROM orders x WHERE x.order_id = o.order_id) p ON true WHERE o.status = 'payment_failed' AND o.order_ts >= '2026-02-13' AND o.order_ts < '2026-04-10' AND p.payment_method != 'cod' GROUP BY p.payment_method"
+    }
+  },
+  {
+    "id": "new_type_0036",
+    "type": "new_many_products",
+    "question": "How many completed orders contained more than one product in March 2026?",
+    "correct_sql": "SELECT count(*) AS orders FROM (SELECT o.order_id FROM orders o JOIN order_items i ON i.order_id = o.order_id WHERE o.status = 'completed' AND o.order_ts >= '2026-03-01' AND o.order_ts < '2026-04-01' GROUP BY o.order_id HAVING count(*) > 1) t",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "SELECT COUNT(DISTINCT o.order_id) AS num_orders\nFROM orders o\nJOIN order_items oi ON o.order_id = oi.order_id\nWHERE o.order_ts >= '2026-03-01' AND o.order_ts < '2026-04-01'\nAND o.status = 'completed'\nGROUP BY o.order_id\nHAVING COUNT(DISTINCT oi.product_id) > 1;"
+    },
+    "small model, tuned": {
+      "mark": "wrong result",
+      "sql": "SELECT count(DISTINCT o.order_id) AS orders FROM orders o JOIN order_items i ON i.order_id = o.order_id WHERE o.status = 'completed' AND o.order_ts >= '2026-03-01' AND o.order_ts < '2026-04-01' GROUP BY o.order_id HAVING count(DISTINCT i.product_id) > 1"
+    }
+  },
+  {
+    "id": "new_type_0037",
+    "type": "new_share_of_source",
+    "question": "What percentage of all orders placed during May 2026 came from social?",
+    "correct_sql": "SELECT round(100.0 * count(*) FILTER (WHERE o.traffic_source = 'social') / count(*), 2) AS share_pct FROM orders o WHERE o.order_ts >= '2026-05-01' AND o.order_ts < '2026-06-01'",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: column t1.order_id does not exist.",
+      "sql": "SELECT \n    SUM(CASE WHEN T1.platform = 'web' THEN 1 ELSE 0 END) * 100.0 / COUNT(T1.order_id) AS social_percentage\nFROM \n    web_funnel_daily AS T1\nWHERE \n    EXTRACT(MONTH FROM T1.day) = 5 AND EXTRACT(YEAR FROM T1.day) = 2026"
+    },
+    "small model, tuned": {
+      "mark": "error: PostgreSQL error: function sum(boolean) does not exist. Hint: No function matches the given name and argument types. You might need to add explicit type casts.",
+      "sql": "SELECT round(100.0 * sum(orders.status = 'completed') / count(*), 2) AS completed_pct FROM orders WHERE order_ts >= '2026-05-01' AND order_ts < '2026-06-01' AND orders.traffic_source = 'social'"
+    }
+  },
+  {
+    "id": "new_type_0038",
+    "type": "new_stock_on_day",
+    "question": "How many units of stock did the Bengaluru warehouse have on 2026-01-21, for each category?",
+    "correct_sql": "SELECT p.category, sum(v.units_on_hand) AS units FROM inventory_daily v JOIN products p ON p.product_id = v.product_id JOIN warehouses w ON w.warehouse_id = v.warehouse_id WHERE w.name = 'Bengaluru' AND v.day = '2026-01-21' GROUP BY p.category",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: missing FROM-clause entry for table \"p\".",
+      "sql": "SELECT \n    w.name AS warehouse_name,\n    p.category AS product_category,\n    SUM(CASE WHEN oi.quantity > 0 THEN oi.quantity ELSE 0 END) AS units_sold\nFROM \n    warehouses w\nJOIN \n    inventory_daily id ON w.warehouse_id = id.warehouse_id\nJOIN \n    order_items oi ON id.product_id = oi.product_id\nWHERE \n    id.day = '2026-01-21'\nGROUP BY \n    w.name, p.category;"
+    },
+    "small model, tuned": {
+      "mark": "error: PostgreSQL error: column i.units does not exist.",
+      "sql": "SELECT p.category, sum(i.units) AS units FROM inventory_daily i JOIN products p ON p.product_id = i.product_id WHERE i.warehouse_id = (SELECT warehouse_id FROM warehouses WHERE name = 'Bengaluru') AND i.day BETWEEN '2026-01-21' AND '2026-01-21' GROUP BY p.category"
+    }
+  },
+  {
+    "id": "new_type_0039",
+    "type": "new_top_customers",
+    "question": "Who were the 3 customers with the highest gross revenue for May 2026? Give the name and amount.",
+    "correct_sql": "SELECT c.name, round(sum(i.line_total), 2) AS gross_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN customers c ON c.customer_id = o.customer_id WHERE o.status = 'completed' AND o.order_ts >= '2026-05-01' AND o.order_ts < '2026-06-01' GROUP BY c.customer_id, c.name ORDER BY gross_revenue DESC LIMIT 3",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: column o.line_total does not exist.",
+      "sql": "SELECT \n    c.name,\n    SUM(o.line_total) AS total_revenue\nFROM \n    customers c\nJOIN \n    orders o ON c.customer_id = o.customer_id\nWHERE \n    EXTRACT(MONTH FROM o.order_ts) = 5 AND EXTRACT(YEAR FROM o.order_ts) = 2026\nGROUP BY \n    c.customer_id, c.name\nORDER BY \n    total_revenue DESC\nLIMIT 3;"
+    },
+    "small model, tuned": {
+      "mark": "wrong result",
+      "sql": "SELECT c.name, round(sum(i.line_total), 2) AS gross_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN customers c ON c.customer_id = o.customer_id WHERE o.order_ts >= '2026-05-01' AND o.order_ts < '2026-06-01' GROUP BY c.customer_id, c.name ORDER BY gross_revenue DESC LIMIT 3"
+    }
+  },
+  {
+    "id": "new_type_0040",
+    "type": "new_average_discount",
+    "question": "What was the average discount percentage of items in each category, for completed orders for April 2026?",
+    "correct_sql": "SELECT p.category, round(avg(i.discount_pct), 2) AS avg_discount_pct FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN products p ON p.product_id = i.product_id WHERE o.status = 'completed' AND o.order_ts >= '2026-04-01' AND o.order_ts < '2026-05-01' GROUP BY p.category",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: column o.order_status does not exist.",
+      "sql": "SELECT \n    p.category,\n    AVG(o.discount_pct) AS avg_discount_percentage\nFROM \n    order_items o\nJOIN \n    products p ON o.product_id = p.product_id\nWHERE \n    o.order_status = 'completed'\n    AND EXTRACT(MONTH FROM o.order_ts) = 4\n    AND EXTRACT(YEAR FROM o.order_ts) = 2026\nGROUP BY \n    p.category;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT p.category, round(avg(i.discount_pct), 2) AS avg_discount_pct FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN products p ON p.product_id = i.product_id WHERE o.status = 'completed' AND o.order_ts >= '2026-04-01' AND o.order_ts < '2026-05-01' GROUP BY p.category"
+    }
+  },
+  {
+    "id": "new_type_0041",
+    "type": "new_best_day",
+    "question": "Which day had the highest gross revenue in May 2026, and how much was it?",
+    "correct_sql": "SELECT o.order_ts::date AS day, round(sum(i.line_total), 2) AS gross_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id WHERE o.status = 'completed' AND o.order_ts >= '2026-05-01' AND o.order_ts < '2026-06-01' GROUP BY 1 ORDER BY gross_revenue DESC LIMIT 1",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "SELECT \n    o.order_ts AS day,\n    SUM(oi.line_total) AS gross_revenue\nFROM \n    orders o\nJOIN \n    order_items oi ON o.order_id = oi.order_id\nWHERE \n    o.order_ts >= '2026-05-01' AND o.order_ts < '2026-06-01'\nGROUP BY \n    o.order_ts\nORDER BY \n    gross_revenue DESC\nLIMIT 1;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT o.order_ts::date AS day, round(sum(i.line_total), 2) AS gross_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id WHERE o.status = 'completed' AND o.order_ts >= '2026-05-01' AND o.order_ts < '2026-06-01' GROUP BY 1 ORDER BY 2 DESC LIMIT 1"
+    }
+  },
+  {
+    "id": "new_type_0042",
+    "type": "new_delivery_by_state",
+    "question": "What was the average delivery time in days for each customer state, for orders placed in May 2026?",
+    "correct_sql": "SELECT c.state, round(avg(o.delivered_date - o.order_ts::date), 2) AS avg_days FROM orders o JOIN customers c ON c.customer_id = o.customer_id WHERE o.delivered_date IS NOT NULL AND o.order_ts >= '2026-05-01' AND o.order_ts < '2026-06-01' GROUP BY c.state",
+    "small model, untrained": {
+      "mark": "correct",
+      "sql": "SELECT \n    c.state,\n    AVG(T1.delivery_time) AS avg_delivery_time\nFROM \n    customers c\nJOIN \n    (\n        SELECT \n            o.customer_id,\n            T1.order_ts,\n            T1.delivered_date,\n            (T1.delivered_date - T1.order_ts::date) AS delivery_time\n        FROM \n            orders o\n        JOIN \n            (\n                SELECT \n                    order_id,\n                    order_ts,\n                    delivered_date\n                FROM \n                    orders\n                WHERE \n                    order_ts >= '2026-05-01' AND order_ts < '2026-06-01'\n            ) T1 ON o.order_id = T1.order_id\n    ) T1 ON c.customer_id = T1.customer_id\nWHERE \n    c.segment IN ('consumer', 'business')\nGROUP BY \n    c.state;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT state, round(avg(delivered_date::date - order_ts::date), 2) AS avg_delivery_days FROM orders o JOIN customers c ON c.customer_id = o.customer_id WHERE o.order_ts >= '2026-05-01' AND o.order_ts < '2026-06-01' GROUP BY state"
+    }
+  },
+  {
+    "id": "new_type_0043",
+    "type": "new_failure_by_method",
+    "question": "Compare the payment failure percentage by payment method, without cash on delivery, for 2026-01-30 to 2026-02-26 (before) with 2026-02-27 to 2026-03-26 (after).",
+    "correct_sql": "SELECT o.payment_method, round(100.0 * count(*) FILTER (WHERE o.status = 'payment_failed' AND o.order_ts >= '2026-01-30' AND o.order_ts < '2026-02-27') / count(*) FILTER (WHERE o.order_ts >= '2026-01-30' AND o.order_ts < '2026-02-27'), 2) AS before_failed_pct, round(100.0 * count(*) FILTER (WHERE o.status = 'payment_failed' AND o.order_ts >= '2026-02-27' AND o.order_ts < '2026-03-27') / count(*) FILTER (WHERE o.order_ts >= '2026-02-27' AND o.order_ts < '2026-03-27'), 2) AS after_failed_pct FROM orders o WHERE o.payment_method <> 'cod' AND o.order_ts >= '2026-01-30' AND o.order_ts < '2026-03-27' GROUP BY o.payment_method",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: column \"orders.payment_method\" must appear in the GROUP BY clause or be used in an aggregate function.",
+      "sql": "WITH before AS (\n    SELECT \n        payment_method,\n        COUNT(CASE WHEN status = 'payment_failed' THEN 1 ELSE NULL END) / COUNT(*) * 100 AS payment_failure_rate\n    FROM \n        orders\n    WHERE \n        order_ts >= '2026-01-30' AND order_ts < '2026-02-26'\n        AND payment_method != 'cod'\n),\nafter AS (\n    SELECT \n        payment_method,\n        COUNT(CASE WHEN status = 'payment_failed' THEN 1 ELSE NULL END) / COUNT(*) * 100 AS payment_failure_rate\n    FROM \n        orders\n    WHERE \n        order_ts >= '2026-02-27' AND order_ts < '2026-03-26'\n        AND payment_method != 'cod'\n)\nSELECT \n    b.payment_method,\n    b.payment_failure_rate AS before_payment_failure_rate,\n    a.payment_failure_rate AS after_payment_failure_rate,\n    ROUND(b.payment_failure_rate - a.payment_failure_rate, 2) AS change_in_payment_failure_rate\nFROM \n    before b\nJOIN \n    after a ON b.payment_method = a.payment_method;"
+    },
+    "small model, tuned": {
+      "mark": "wrong result",
+      "sql": "SELECT p.payment_method, round(100.0 * count(*) FILTER (WHERE o.order_ts >= '2026-01-30' AND o.order_ts < '2026-02-27') / count(*), 2) AS before_pct, round(100.0 * count(*) FILTER (WHERE o.order_ts >= '2026-02-27' AND o.order_ts < '2026-03-27') / count(*), 2) AS after_pct FROM orders o JOIN LATERAL (SELECT payment_method FROM orders x WHERE x.order_id = o.order_id LIMIT 1) p ON true WHERE o.status = 'payment_failed' AND o.order_ts >= '2026-01-30' AND o.order_ts < '2026-03-27' AND p.payment_method != 'cod' GROUP BY p.payment_method"
+    }
+  },
+  {
+    "id": "new_type_0044",
+    "type": "new_many_products",
+    "question": "How many completed orders contained more than one product during January 2026?",
+    "correct_sql": "SELECT count(*) AS orders FROM (SELECT o.order_id FROM orders o JOIN order_items i ON i.order_id = o.order_id WHERE o.status = 'completed' AND o.order_ts >= '2026-01-01' AND o.order_ts < '2026-02-01' GROUP BY o.order_id HAVING count(*) > 1) t",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "SELECT COUNT(DISTINCT o.order_id) AS num_orders\nFROM orders o\nJOIN order_items oi ON o.order_id = oi.order_id\nWHERE o.order_ts >= '2026-01-01' AND o.order_ts < '2026-02-01'\nAND o.status = 'completed'\nGROUP BY o.order_id\nHAVING COUNT(DISTINCT oi.product_id) > 1;"
+    },
+    "small model, tuned": {
+      "mark": "error: PostgreSQL error: aggregate functions are not allowed in WHERE.",
+      "sql": "SELECT count(DISTINCT o.order_id) AS orders FROM orders o JOIN order_items i ON i.order_id = o.order_id WHERE o.status = 'completed' AND count(DISTINCT i.product_id) > 1 AND o.order_ts >= '2026-01-01' AND o.order_ts < '2026-02-01'"
+    }
+  },
+  {
+    "id": "new_type_0045",
+    "type": "new_share_of_source",
+    "question": "What percentage of all orders placed in March 2026 came from display?",
+    "correct_sql": "SELECT round(100.0 * count(*) FILTER (WHERE o.traffic_source = 'display') / count(*), 2) AS share_pct FROM orders o WHERE o.order_ts >= '2026-03-01' AND o.order_ts < '2026-04-01'",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: column t1.order_id does not exist.",
+      "sql": "SELECT \n    SUM(CASE WHEN T1.platform = 'web' THEN 1 ELSE 0 END) * 100.0 / COUNT(T1.order_id) AS display_percentage\nFROM \n    web_funnel_daily AS T1\nWHERE \n    EXTRACT(MONTH FROM T1.day) = 3 AND EXTRACT(YEAR FROM T1.day) = 2026"
+    },
+    "small model, tuned": {
+      "mark": "error: PostgreSQL error: function sum(boolean) does not exist. Hint: No function matches the given name and argument types. You might need to add explicit type casts.",
+      "sql": "SELECT round(100.0 * sum(orders.status = 'completed') / count(*), 2) AS completed_pct FROM orders WHERE order_ts >= '2026-03-01' AND order_ts < '2026-04-01' AND channel = 'display'"
+    }
+  },
+  {
+    "id": "new_type_0046",
+    "type": "new_stock_on_day",
+    "question": "How many units of stock did the Bhubaneswar warehouse have on 2026-04-24, for each category?",
+    "correct_sql": "SELECT p.category, sum(v.units_on_hand) AS units FROM inventory_daily v JOIN products p ON p.product_id = v.product_id JOIN warehouses w ON w.warehouse_id = v.warehouse_id WHERE w.name = 'Bhubaneswar' AND v.day = '2026-04-24' GROUP BY p.category",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: missing FROM-clause entry for table \"p\".",
+      "sql": "SELECT \n    w.name AS warehouse_name,\n    p.category AS product_category,\n    SUM(CASE WHEN oi.quantity > 0 THEN oi.quantity ELSE 0 END) AS units_sold\nFROM \n    warehouses w\nJOIN \n    inventory_daily id ON w.warehouse_id = id.warehouse_id\nJOIN \n    order_items oi ON id.product_id = oi.product_id\nWHERE \n    id.day = '2026-04-24'\nGROUP BY \n    w.name, p.category;"
+    },
+    "small model, tuned": {
+      "mark": "error: PostgreSQL error: column i.units does not exist.",
+      "sql": "SELECT p.category, sum(i.units) AS units FROM inventory_daily i JOIN products p ON p.product_id = i.product_id WHERE i.warehouse_id = (SELECT warehouse_id FROM warehouses WHERE name = 'Bhubaneswar') AND i.day = '2026-04-24' GROUP BY p.category"
+    }
+  },
+  {
+    "id": "new_type_0047",
+    "type": "new_top_customers",
+    "question": "Who were the 3 customers with the highest gross revenue during June 2026? Give the name and amount.",
+    "correct_sql": "SELECT c.name, round(sum(i.line_total), 2) AS gross_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN customers c ON c.customer_id = o.customer_id WHERE o.status = 'completed' AND o.order_ts >= '2026-06-01' AND o.order_ts < '2026-07-01' GROUP BY c.customer_id, c.name ORDER BY gross_revenue DESC LIMIT 3",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: column o.line_total does not exist.",
+      "sql": "SELECT c.name, SUM(o.line_total) AS total_revenue\nFROM customers c\nJOIN orders o ON c.customer_id = o.customer_id\nWHERE EXTRACT(MONTH FROM o.order_ts) = 6 AND EXTRACT(YEAR FROM o.order_ts) = 2026\nGROUP BY c.customer_id\nORDER BY total_revenue DESC\nLIMIT 3"
+    },
+    "small model, tuned": {
+      "mark": "wrong result",
+      "sql": "SELECT c.name, round(sum(i.line_total), 2) AS gross_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN customers c ON c.customer_id = o.customer_id WHERE o.order_ts >= '2026-06-01' AND o.order_ts < '2026-07-01' GROUP BY c.customer_id, c.name ORDER BY gross_revenue DESC LIMIT 3"
+    }
+  },
+  {
+    "id": "new_type_0048",
+    "type": "new_average_discount",
+    "question": "What was the average discount percentage of items in each category, for completed orders for June 2026?",
+    "correct_sql": "SELECT p.category, round(avg(i.discount_pct), 2) AS avg_discount_pct FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN products p ON p.product_id = i.product_id WHERE o.status = 'completed' AND o.order_ts >= '2026-06-01' AND o.order_ts < '2026-07-01' GROUP BY p.category",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: column o.order_status does not exist.",
+      "sql": "SELECT \n    p.category,\n    AVG(o.discount_pct) AS avg_discount_percentage\nFROM \n    order_items o\nJOIN \n    products p ON o.product_id = p.product_id\nWHERE \n    o.order_status = 'completed'\n    AND EXTRACT(YEAR FROM o.order_ts) = 2026\n    AND EXTRACT(MONTH FROM o.order_ts) = 6\nGROUP BY \n    p.category;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT p.category, round(avg(i.discount_pct), 2) AS avg_discount_pct FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN products p ON p.product_id = i.product_id WHERE o.status = 'completed' AND o.order_ts >= '2026-06-01' AND o.order_ts < '2026-07-01' GROUP BY p.category"
+    }
+  },
+  {
+    "id": "new_type_0049",
+    "type": "new_best_day",
+    "question": "Which day had the highest gross revenue during February 2026, and how much was it?",
+    "correct_sql": "SELECT o.order_ts::date AS day, round(sum(i.line_total), 2) AS gross_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id WHERE o.status = 'completed' AND o.order_ts >= '2026-02-01' AND o.order_ts < '2026-03-01' GROUP BY 1 ORDER BY gross_revenue DESC LIMIT 1",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: column o.delivery_date does not exist. Hint: Perhaps you meant to reference the column \"o.delivered_date\".",
+      "sql": "SELECT \n    o.order_ts AS \"Order Date\",\n    SUM(oi.line_total) AS \"Gross Revenue\"\nFROM \n    orders o\nJOIN \n    order_items oi ON o.order_id = oi.order_id\nWHERE \n    o.platform = 'web'\n    AND o.delivery_date IS NOT NULL\n    AND o.payment_status = 'completed'\n    AND o.order_ts BETWEEN '2026-02-01' AND '2026-02-31'\nGROUP BY \n    o.order_ts\nORDER BY \n    SUM(oi.line_total) DESC\nLIMIT 1;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT o.order_ts::date AS day, round(sum(i.line_total), 2) AS gross_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id WHERE o.status = 'completed' AND o.order_ts >= '2026-02-01' AND o.order_ts < '2026-03-01' GROUP BY 1 ORDER BY 2 DESC LIMIT 1"
+    }
+  },
+  {
+    "id": "new_type_0050",
+    "type": "new_delivery_by_state",
+    "question": "What was the average delivery time in days for each customer state, for orders placed in April 2026?",
+    "correct_sql": "SELECT c.state, round(avg(o.delivered_date - o.order_ts::date), 2) AS avg_days FROM orders o JOIN customers c ON c.customer_id = o.customer_id WHERE o.delivered_date IS NOT NULL AND o.order_ts >= '2026-04-01' AND o.order_ts < '2026-05-01' GROUP BY c.state",
+    "small model, untrained": {
+      "mark": "correct",
+      "sql": "SELECT \n    c.state,\n    AVG(T1.delivery_time) AS avg_delivery_time\nFROM \n    customers c\nJOIN \n    (\n        SELECT \n            o.customer_id,\n            T1.order_ts,\n            T1.delivered_date,\n            CASE WHEN T1.delivered_date IS NOT NULL THEN T1.delivered_date - T1.order_ts::date ELSE NULL END AS delivery_time\n        FROM \n            orders o\n        JOIN \n            (\n                SELECT \n                    order_id,\n                    order_ts,\n                    delivered_date\n                FROM \n                    orders\n                WHERE \n                    order_ts >= '2026-04-01' AND order_ts < '2026-05-01'\n            ) T1 ON o.order_id = T1.order_id\n    ) T1 ON c.customer_id = T1.customer_id\nWHERE \n    c.segment IN ('consumer', 'business')\nGROUP BY \n    c.state;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT state, round(avg(delivered_date::date - order_ts::date), 2) AS avg_delivery_days FROM orders o JOIN customers c ON c.customer_id = o.customer_id WHERE o.order_ts >= '2026-04-01' AND o.order_ts < '2026-05-01' GROUP BY state"
+    }
+  },
+  {
+    "id": "new_type_0051",
+    "type": "new_failure_by_method",
+    "question": "Compare the payment failure percentage by payment method, without cash on delivery, for 2026-03-04 to 2026-03-31 (before) with 2026-04-01 to 2026-04-28 (after).",
+    "correct_sql": "SELECT o.payment_method, round(100.0 * count(*) FILTER (WHERE o.status = 'payment_failed' AND o.order_ts >= '2026-03-04' AND o.order_ts < '2026-04-01') / count(*) FILTER (WHERE o.order_ts >= '2026-03-04' AND o.order_ts < '2026-04-01'), 2) AS before_failed_pct, round(100.0 * count(*) FILTER (WHERE o.status = 'payment_failed' AND o.order_ts >= '2026-04-01' AND o.order_ts < '2026-04-29') / count(*) FILTER (WHERE o.order_ts >= '2026-04-01' AND o.order_ts < '2026-04-29'), 2) AS after_failed_pct FROM orders o WHERE o.payment_method <> 'cod' AND o.order_ts >= '2026-03-04' AND o.order_ts < '2026-04-29' GROUP BY o.payment_method",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "WITH before AS (\n    SELECT \n        payment_method,\n        COUNT(CASE WHEN status = 'payment_failed' THEN 1 ELSE NULL END) / COUNT(*) * 100 AS payment_failure_rate\n    FROM \n        orders\n    WHERE \n        order_ts >= '2026-03-04' AND order_ts < '2026-03-31'\n        AND payment_method != 'cod'\n    GROUP BY \n        payment_method\n),\nafter AS (\n    SELECT \n        payment_method,\n        COUNT(CASE WHEN status = 'payment_failed' THEN 1 ELSE NULL END) / COUNT(*) * 100 AS payment_failure_rate\n    FROM \n        orders\n    WHERE \n        order_ts >= '2026-04-01' AND order_ts < '2026-04-28'\n        AND payment_method != 'cod'\n    GROUP BY \n        payment_method\n)\nSELECT \n    b.payment_method,\n    b.payment_failure_rate AS before_payment_failure_rate,\n    a.payment_failure_rate AS after_payment_failure_rate,\n    ROUND(b.payment_failure_rate - a.payment_failure_rate, 2) AS change_in_payment_failure_rate\nFROM \n    before b\nJOIN \n    after a ON b.payment_method = a.payment_method;"
+    },
+    "small model, tuned": {
+      "mark": "wrong result",
+      "sql": "SELECT p.payment_method, round(100.0 * count(*) FILTER (WHERE o.order_ts >= '2026-03-04' AND o.order_ts < '2026-04-01') / count(*), 2) AS before_pct, round(100.0 * count(*) FILTER (WHERE o.order_ts >= '2026-04-01' AND o.order_ts < '2026-04-29') / count(*), 2) AS after_pct FROM orders o JOIN LATERAL (SELECT payment_method FROM orders x WHERE x.order_id = o.order_id) p ON true WHERE o.status = 'payment_failed' AND o.order_ts >= '2026-03-04' AND o.order_ts < '2026-04-29' AND p.payment_method != 'cod' GROUP BY p.payment_method"
+    }
+  },
+  {
+    "id": "new_type_0052",
+    "type": "new_many_products",
+    "question": "How many completed orders contained more than one product for February 2026?",
+    "correct_sql": "SELECT count(*) AS orders FROM (SELECT o.order_id FROM orders o JOIN order_items i ON i.order_id = o.order_id WHERE o.status = 'completed' AND o.order_ts >= '2026-02-01' AND o.order_ts < '2026-03-01' GROUP BY o.order_id HAVING count(*) > 1) t",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "SELECT COUNT(DISTINCT o.order_id) AS num_orders\nFROM orders o\nJOIN order_items oi ON o.order_id = oi.order_id\nWHERE o.order_ts >= '2026-02-01' AND o.order_ts < '2026-03-01'\nAND o.status = 'completed'\nGROUP BY o.order_id\nHAVING COUNT(DISTINCT oi.product_id) > 1;"
+    },
+    "small model, tuned": {
+      "mark": "wrong result",
+      "sql": "SELECT count(DISTINCT o.order_id) AS orders FROM orders o JOIN order_items i ON i.order_id = o.order_id WHERE o.status = 'completed' AND o.order_ts >= '2026-02-01' AND o.order_ts < '2026-03-01' GROUP BY o.order_id HAVING count(DISTINCT i.product_id) > 1"
+    }
+  },
+  {
+    "id": "new_type_0053",
+    "type": "new_share_of_source",
+    "question": "What percentage of all orders placed for February 2026 came from paid search?",
+    "correct_sql": "SELECT round(100.0 * count(*) FILTER (WHERE o.traffic_source = 'paid_search') / count(*), 2) AS share_pct FROM orders o WHERE o.order_ts >= '2026-02-01' AND o.order_ts < '2026-03-01'",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: column t1.order_id does not exist. Hint: Perhaps you meant to reference the column \"t2.order_id\".",
+      "sql": "SELECT \n    (SUM(CASE WHEN t1.traffic_source = 'paid_search' THEN 1 ELSE 0 END) * 100 / COUNT(T1.order_id)) AS paid_search_percentage\nFROM \n    web_funnel_daily AS T1\nJOIN \n    orders AS T2 ON T1.order_id = T2.order_id\nWHERE \n    EXTRACT(MONTH FROM T2.order_ts) = 2 AND EXTRACT(YEAR FROM T2.order_ts) = 2026"
+    },
+    "small model, tuned": {
+      "mark": "wrong result",
+      "sql": "SELECT round(100.0 * count(*) FILTER (WHERE o.status = 'completed') / count(*), 2) AS percent FROM orders o WHERE o.order_ts >= '2026-02-01' AND o.order_ts < '2026-03-01' AND o.traffic_source = 'paid_search'"
+    }
+  },
+  {
+    "id": "new_type_0054",
+    "type": "new_stock_on_day",
+    "question": "How many units of stock did the Bengaluru warehouse have on 2026-04-01, for each category?",
+    "correct_sql": "SELECT p.category, sum(v.units_on_hand) AS units FROM inventory_daily v JOIN products p ON p.product_id = v.product_id JOIN warehouses w ON w.warehouse_id = v.warehouse_id WHERE w.name = 'Bengaluru' AND v.day = '2026-04-01' GROUP BY p.category",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: missing FROM-clause entry for table \"p\".",
+      "sql": "SELECT \n    w.name AS warehouse_name,\n    p.category AS product_category,\n    SUM(CASE WHEN oi.quantity > 0 THEN oi.quantity ELSE 0 END) AS total_units_sold\nFROM \n    warehouses w\nJOIN \n    inventory_daily id ON w.warehouse_id = id.warehouse_id\nJOIN \n    order_items oi ON id.product_id = oi.product_id\nWHERE \n    id.day = '2026-04-01'\nGROUP BY \n    w.name, p.category;"
+    },
+    "small model, tuned": {
+      "mark": "error: PostgreSQL error: column i.units does not exist.",
+      "sql": "SELECT p.category, sum(i.units) AS units FROM inventory_daily i JOIN products p ON p.product_id = i.product_id WHERE i.warehouse_id = (SELECT warehouse_id FROM warehouses WHERE name = 'Bengaluru') AND i.day = '2026-04-01' GROUP BY p.category"
+    }
+  },
+  {
+    "id": "new_type_0055",
+    "type": "new_top_customers",
+    "question": "Who were the 3 customers with the highest gross revenue during March 2026? Give the name and amount.",
+    "correct_sql": "SELECT c.name, round(sum(i.line_total), 2) AS gross_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN customers c ON c.customer_id = o.customer_id WHERE o.status = 'completed' AND o.order_ts >= '2026-03-01' AND o.order_ts < '2026-04-01' GROUP BY c.customer_id, c.name ORDER BY gross_revenue DESC LIMIT 3",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: column o.line_total does not exist.",
+      "sql": "SELECT c.name, SUM(o.line_total) AS total_revenue\nFROM customers c\nJOIN orders o ON c.customer_id = o.customer_id\nWHERE EXTRACT(MONTH FROM o.order_ts) = 3 AND EXTRACT(YEAR FROM o.order_ts) = 2026\nGROUP BY c.customer_id\nORDER BY total_revenue DESC\nLIMIT 3"
+    },
+    "small model, tuned": {
+      "mark": "wrong result",
+      "sql": "SELECT c.name, round(sum(i.line_total), 2) AS gross_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN customers c ON c.customer_id = o.customer_id WHERE o.order_ts >= '2026-03-01' AND o.order_ts < '2026-04-01' GROUP BY c.customer_id, c.name ORDER BY gross_revenue DESC LIMIT 3"
+    }
+  },
+  {
+    "id": "new_type_0056",
+    "type": "new_average_discount",
+    "question": "What was the average discount percentage of items in each category, for completed orders during January 2026?",
+    "correct_sql": "SELECT p.category, round(avg(i.discount_pct), 2) AS avg_discount_pct FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN products p ON p.product_id = i.product_id WHERE o.status = 'completed' AND o.order_ts >= '2026-01-01' AND o.order_ts < '2026-02-01' GROUP BY p.category",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: column o.order_status does not exist.",
+      "sql": "SELECT \n    p.category,\n    AVG(o.discount_pct) AS avg_discount_percentage\nFROM \n    order_items o\nJOIN \n    products p ON o.product_id = p.product_id\nWHERE \n    o.order_status = 'completed'\n    AND EXTRACT(YEAR FROM o.order_ts) = 2026\n    AND EXTRACT(MONTH FROM o.order_ts) = 1\nGROUP BY \n    p.category;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT p.category, round(avg(i.discount_pct), 2) AS avg_discount_pct FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN products p ON p.product_id = i.product_id WHERE o.status = 'completed' AND o.order_ts >= '2026-01-01' AND o.order_ts < '2026-02-01' GROUP BY p.category"
+    }
+  },
+  {
+    "id": "new_type_0057",
+    "type": "new_best_day",
+    "question": "Which day had the highest gross revenue for April 2026, and how much was it?",
+    "correct_sql": "SELECT o.order_ts::date AS day, round(sum(i.line_total), 2) AS gross_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id WHERE o.status = 'completed' AND o.order_ts >= '2026-04-01' AND o.order_ts < '2026-05-01' GROUP BY 1 ORDER BY gross_revenue DESC LIMIT 1",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "SELECT \n    o.order_ts AS day,\n    SUM(oi.line_total) AS gross_revenue\nFROM \n    orders o\nJOIN \n    order_items oi ON o.order_id = oi.order_id\nWHERE \n    o.order_ts >= '2026-04-01' AND o.order_ts < '2026-05-01'\nGROUP BY \n    o.order_ts\nORDER BY \n    gross_revenue DESC\nLIMIT 1;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT o.order_ts::date AS day, round(sum(i.line_total), 2) AS gross_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id WHERE o.status = 'completed' AND o.order_ts >= '2026-04-01' AND o.order_ts < '2026-05-01' GROUP BY 1 ORDER BY 2 DESC LIMIT 1"
+    }
+  },
+  {
+    "id": "new_type_0058",
+    "type": "new_delivery_by_state",
+    "question": "What was the average delivery time in days for each customer state, for orders placed during April 2026?",
+    "correct_sql": "SELECT c.state, round(avg(o.delivered_date - o.order_ts::date), 2) AS avg_days FROM orders o JOIN customers c ON c.customer_id = o.customer_id WHERE o.delivered_date IS NOT NULL AND o.order_ts >= '2026-04-01' AND o.order_ts < '2026-05-01' GROUP BY c.state",
+    "small model, untrained": {
+      "mark": "correct",
+      "sql": "SELECT \n    c.state,\n    AVG(T1.delivery_time) AS avg_delivery_time\nFROM \n    customers c\nJOIN \n    (\n        SELECT \n            o.customer_id,\n            T1.order_ts,\n            T1.delivered_date,\n            CASE WHEN T1.delivered_date IS NOT NULL THEN T1.delivered_date - T1.order_ts::date ELSE NULL END AS delivery_time\n        FROM \n            orders o\n        JOIN \n            (\n                SELECT \n                    order_id,\n                    order_ts,\n                    delivered_date\n                FROM \n                    orders\n                WHERE \n                    order_ts >= '2026-04-01' AND order_ts < '2026-05-01'\n            ) T1 ON o.order_id = T1.order_id\n    ) T1 ON c.customer_id = T1.customer_id\nWHERE \n    c.segment IN ('consumer', 'business')\nGROUP BY \n    c.state;"
+    },
+    "small model, tuned": {
+      "mark": "correct",
+      "sql": "SELECT state, round(avg(delivered_date::date - order_ts::date), 2) AS avg_delivery_days FROM orders o JOIN customers c ON c.customer_id = o.customer_id WHERE o.order_ts >= '2026-04-01' AND o.order_ts < '2026-05-01' GROUP BY state"
+    }
+  },
+  {
+    "id": "new_type_0059",
+    "type": "new_failure_by_method",
+    "question": "Compare the payment failure percentage by payment method, without cash on delivery, for 2026-03-19 to 2026-04-15 (before) with 2026-04-16 to 2026-05-13 (after).",
+    "correct_sql": "SELECT o.payment_method, round(100.0 * count(*) FILTER (WHERE o.status = 'payment_failed' AND o.order_ts >= '2026-03-19' AND o.order_ts < '2026-04-16') / count(*) FILTER (WHERE o.order_ts >= '2026-03-19' AND o.order_ts < '2026-04-16'), 2) AS before_failed_pct, round(100.0 * count(*) FILTER (WHERE o.status = 'payment_failed' AND o.order_ts >= '2026-04-16' AND o.order_ts < '2026-05-14') / count(*) FILTER (WHERE o.order_ts >= '2026-04-16' AND o.order_ts < '2026-05-14'), 2) AS after_failed_pct FROM orders o WHERE o.payment_method <> 'cod' AND o.order_ts >= '2026-03-19' AND o.order_ts < '2026-05-14' GROUP BY o.payment_method",
+    "small model, untrained": {
+      "mark": "error: Table payments AS p is not available. Use only: app_releases, calendar_events, competitor_prices, customers, inventory_daily, marketing_daily, order_items, orde",
+      "sql": "WITH before AS (\n    SELECT \n        p.payment_method,\n        COUNT(CASE WHEN o.status = 'payment_failed' THEN 1 ELSE NULL END) / COUNT(o.order_id) * 100 AS payment_failure_rate\n    FROM \n        orders o\n    JOIN \n        payments p ON o.payment_method = p.payment_method\n    WHERE \n        o.platform = 'web'\n        AND o.delivery_date IS NOT NULL\n        AND o.delivered_date <= '2026-04-15'\n        AND o.order_ts >= '2026-03-19'\n    GROUP BY \n        p.payment_method\n),\nafter AS (\n    SELECT \n        p.payment_method,\n        COUNT(CASE WHEN o.status = 'payment_failed' THEN 1 ELSE NULL END) / COUNT(o.order_id) * 100 AS payment_failure_rate\n    FROM \n        orders o\n    JOIN \n        payments p ON o.payment_method = p.payment_method\n    WHERE \n        o.platform = 'web'\n        AND o.delivery_date IS NOT NULL\n        AND o.delivered_date <= '2026-05-13'\n        AND o.order_ts >= '2026-04-16'\n    GROUP BY \n        p.payment_method\n)\nSELECT \n    b.payment_method,\n    b.payment_failure_rate AS before_payment_failure_rate,\n    a.payment_failure_rate AS after_payment_failure_rate,\n    ROUND(b.payment_failure_rate - a.payment_failure_rate, 2) AS difference_in_percentage\nFROM \n    before b\nJOIN \n    after a ON b.payment_method = a.payment_method;"
+    },
+    "small model, tuned": {
+      "mark": "wrong result",
+      "sql": "SELECT p.payment_method, round(100.0 * count(*) FILTER (WHERE o.order_ts >= '2026-03-19' AND o.order_ts < '2026-04-16') / count(*), 2) AS before_pct, round(100.0 * count(*) FILTER (WHERE o.order_ts >= '2026-04-16' AND o.order_ts < '2026-05-14') / count(*), 2) AS after_pct FROM orders o JOIN LATERAL (SELECT payment_method FROM orders x WHERE x.order_id = o.order_id) p ON true WHERE o.status = 'payment_failed' AND o.order_ts >= '2026-03-19' AND o.order_ts < '2026-05-14' GROUP BY p.payment_method"
+    }
+  },
+  {
+    "id": "new_type_0060",
+    "type": "new_many_products",
+    "question": "How many completed orders contained more than one product in January 2026?",
+    "correct_sql": "SELECT count(*) AS orders FROM (SELECT o.order_id FROM orders o JOIN order_items i ON i.order_id = o.order_id WHERE o.status = 'completed' AND o.order_ts >= '2026-01-01' AND o.order_ts < '2026-02-01' GROUP BY o.order_id HAVING count(*) > 1) t",
+    "small model, untrained": {
+      "mark": "wrong result",
+      "sql": "SELECT COUNT(DISTINCT o.order_id) AS num_orders\nFROM orders o\nJOIN order_items oi ON o.order_id = oi.order_id\nWHERE o.order_ts >= '2026-01-01' AND o.order_ts < '2026-02-01'\nAND o.status = 'completed'\nGROUP BY o.order_id\nHAVING COUNT(DISTINCT oi.product_id) > 1;"
+    },
+    "small model, tuned": {
+      "mark": "wrong result",
+      "sql": "SELECT count(DISTINCT o.order_id) AS orders FROM orders o JOIN order_items i ON i.order_id = o.order_id WHERE o.status = 'completed' AND o.order_ts >= '2026-01-01' AND o.order_ts < '2026-02-01' GROUP BY o.order_id HAVING count(DISTINCT i.product_id) > 1"
+    }
+  },
+  {
+    "id": "new_type_0061",
+    "type": "new_share_of_source",
+    "question": "What percentage of all orders placed during January 2026 came from email?",
+    "correct_sql": "SELECT round(100.0 * count(*) FILTER (WHERE o.traffic_source = 'email') / count(*), 2) AS share_pct FROM orders o WHERE o.order_ts >= '2026-01-01' AND o.order_ts < '2026-02-01'",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: column t1.order_id does not exist.",
+      "sql": "SELECT \n    SUM(CASE WHEN T1.platform = 'web' AND T1.traffic_source = 'email' THEN 1 ELSE 0 END) * 100.0 / COUNT(T1.order_id) AS email_conversion_rate\nFROM \n    web_funnel_daily AS T1\nWHERE \n    EXTRACT(YEAR FROM T1.day) = 2026 AND EXTRACT(MONTH FROM T1.day) = 1"
+    },
+    "small model, tuned": {
+      "mark": "error: PostgreSQL error: function sum(boolean) does not exist. Hint: No function matches the given name and argument types. You might need to add explicit type casts.",
+      "sql": "SELECT round(100.0 * sum(orders.status = 'completed') / count(*), 2) AS completed_pct FROM orders WHERE order_ts >= '2026-01-01' AND order_ts < '2026-02-01' AND orders.traffic_source = 'email'"
+    }
+  },
+  {
+    "id": "new_type_0062",
+    "type": "new_stock_on_day",
+    "question": "How many units of stock did the Mumbai warehouse have on 2026-02-20, for each category?",
+    "correct_sql": "SELECT p.category, sum(v.units_on_hand) AS units FROM inventory_daily v JOIN products p ON p.product_id = v.product_id JOIN warehouses w ON w.warehouse_id = v.warehouse_id WHERE w.name = 'Mumbai' AND v.day = '2026-02-20' GROUP BY p.category",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: missing FROM-clause entry for table \"p\".",
+      "sql": "SELECT \n    w.name AS warehouse_name,\n    p.category AS product_category,\n    SUM(CASE WHEN oi.quantity > 0 THEN oi.quantity ELSE 0 END) AS units_sold\nFROM \n    warehouses w\nJOIN \n    inventory_daily id ON w.warehouse_id = id.warehouse_id\nJOIN \n    order_items oi ON id.product_id = oi.product_id\nWHERE \n    id.day = '2026-02-20'\nGROUP BY \n    w.name, p.category;"
+    },
+    "small model, tuned": {
+      "mark": "error: PostgreSQL error: column i.units does not exist.",
+      "sql": "SELECT p.category, sum(i.units) AS units FROM inventory_daily i JOIN products p ON p.product_id = i.product_id WHERE i.warehouse_id = (SELECT warehouse_id FROM warehouses WHERE name = 'Mumbai') AND i.day BETWEEN '2026-02-20' AND '2026-02-20' GROUP BY p.category"
+    }
+  },
+  {
+    "id": "new_type_0063",
+    "type": "new_top_customers",
+    "question": "Who were the 5 customers with the highest gross revenue for April 2026? Give the name and amount.",
+    "correct_sql": "SELECT c.name, round(sum(i.line_total), 2) AS gross_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN customers c ON c.customer_id = o.customer_id WHERE o.status = 'completed' AND o.order_ts >= '2026-04-01' AND o.order_ts < '2026-05-01' GROUP BY c.customer_id, c.name ORDER BY gross_revenue DESC LIMIT 5",
+    "small model, untrained": {
+      "mark": "error: PostgreSQL error: column o.line_total does not exist.",
+      "sql": "SELECT \n    c.name,\n    SUM(o.line_total) AS total_revenue\nFROM \n    customers c\nJOIN \n    orders o ON c.customer_id = o.customer_id\nWHERE \n    EXTRACT(MONTH FROM o.order_ts) = 4 AND EXTRACT(YEAR FROM o.order_ts) = 2026\nGROUP BY \n    c.customer_id, c.name\nORDER BY \n    total_revenue DESC\nLIMIT 5;"
+    },
+    "small model, tuned": {
+      "mark": "wrong result",
+      "sql": "SELECT c.name, round(sum(i.line_total), 2) AS gross_revenue FROM orders o JOIN order_items i ON i.order_id = o.order_id JOIN customers c ON c.customer_id = o.customer_id WHERE o.order_ts >= '2026-04-01' AND o.order_ts < '2026-05-01' GROUP BY c.customer_id, c.name ORDER BY gross_revenue DESC LIMIT 5"
+    }
+  }
+]
