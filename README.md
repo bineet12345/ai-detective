@@ -2,8 +2,10 @@
 
 Ask why a business number moved. AI agents compete to explain it, and every claim links to the query behind it.
 
-**Status: Phase 6 of 8.** A team of agents suggests causes, tests them with SQL, attacks weak ideas and writes a report.
-It is compared with a single agent on 16 cases with known answers.
+A team of agents suggests causes, tests them with SQL, attacks weak ideas and writes a report. It is tested on 16 cases with
+known answers.
+
+**[Watch the demo or try a case yourself](https://bineet12345.github.io)** | **[See the test scores](backend/evals/RESULTS.md)**
 
 ## Run it
 
@@ -143,13 +145,30 @@ say which group its cause touched, and code looks up that group's share of the d
 then refused. The same report also had sums that were three times too high, because a query joined several daily tables. The SQL
 rules now forbid that.
 
-Versions two to six were improved using cases 1 to 10 only. Cases 11 to 16 were left for the final test.
+The first three full runs of version six show what these checks can and cannot do. It solved case 4 exactly, the case where version one had
+invented an app release. In case 5 it named the right iOS release and measured the damage, but said that the evidence did not
+prove the release had broken the checkout, so it reported the case as not solved. That counts as wrong. Stricter checks mean
+fewer invented causes, and also more right answers that are not confirmed. The marking was not changed after seeing this; the
+results table only counts such cases separately.
+
+Case 6 was simply wrong, with high confidence. An Android version had been released just before the drop, so it appeared in the
+"before" period and not in the "after" period. The team read that as the version being removed, and missed the real cause, slow
+deliveries. The event check passed, because a query had looked at the releases table. It proves that somebody looked, not that
+they understood what they saw.
+
+The agents were frozen here. Versions two to six were improved using cases 1 to 10 only. Cases 11 to 16 were left for the final test.
 Results of each version are kept apart (v1 to v6).
 
 `python -m evals.rejudge case_02` runs only the skeptic and reporter again on saved evidence. It is a cheap check while
 developing, and is never counted as a result.
 
-Results are saved in `backend/evals/RESULTS.md`. The cases are synthetic, so real company data would be harder.
+`python -m evals.report` writes the scores of every version to [`backend/evals/RESULTS.md`](backend/evals/RESULTS.md).
+
+### Limits
+
+- The cases are synthetic, so real company data would be harder.
+- Sixteen cases are enough to find mistakes, but too few for a precise accuracy figure.
+- The app runs on your own computer. It has no login, so do not put it on the public internet as it is.
 
 ## Fine-tuning a small model
 

@@ -364,3 +364,21 @@ def test_runner_keeps_old_results_and_compares(monkeypatch, tmp_path, capsys):
     assert "team v6, gpt-oss-120b" in capsys.readouterr().out
     text = (tmp_path / "RESULTS.md").read_text()
     assert "solo v6, gpt-oss-120b" in text and "team v1, gpt-oss-120b" in text and "case_12 (no real drop)" in text
+
+
+def test_report_writes_the_final_sentence_only_when_every_case_is_done():
+    from evals.marking import KEY
+    from evals.report import right_but_unsure, sentences
+
+    base = investigate("case_04", ScriptedTeam())
+    right = base.model_copy(update={"solved": True, "cause": "UPI payments failed on Android"})
+    unsure = right.model_copy(update={"solved": False})
+    assert right_but_unsure(unsure) and not right_but_unsure(right)
+
+    from evals.run import VERSION
+    team, solo = f"team {VERSION}, gpt", f"solo {VERSION}, gpt"
+    assert "2 of 16 cases finished" in sentences({team: [right, unsure]})
+    full = [right.model_copy(update={"case_id": c, "solved": False, "cause": "No real drop"}) for c in KEY]
+    text = sentences({team: full, solo: full, "team v1, gpt": [right]})
+    assert text == ("Found the exact cause in 2 of 16 cases, and at least part of it in 2. "
+                    "A single agent found the exact cause in 2, and at least part of it in 2.")
